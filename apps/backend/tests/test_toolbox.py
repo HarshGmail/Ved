@@ -275,6 +275,60 @@ async def test_only_exposed_plan_tools_are_listed_in_name_order(fake_plan):
     assert first == second
 
 
+def build_fake_shopping_plan() -> MCPServer:
+    plan = MCPServer("fake-plan-lists")
+
+    @plan.tool()
+    def list_lists() -> str:
+        return "lists"
+
+    @plan.tool()
+    def add_list_items(items: list[str], list: str = "shopping") -> str:
+        return f"{list}:{','.join(items)}"
+
+    @plan.tool()
+    def list_items(list: str = "shopping") -> str:
+        return f"items of {list}"
+
+    @plan.tool()
+    def tick_list_items(items: list[str], list: str = "shopping") -> str:
+        return f"ticked {','.join(items)}"
+
+    @plan.tool()
+    def delete_list(list: str) -> str:
+        return f"deleted {list}"
+
+    return plan
+
+
+async def test_the_default_allowlist_exposes_the_plan_shopping_tools_but_no_deletes():
+    seen: list[str] = []
+    async with serving(build_fake_shopping_plan(), seen) as url:
+        toolbox = MCPToolbox(
+            {},
+            Settings(_env_file=None).exposed_tools,
+            connections=remote_only(plan_connection(url)),
+        )
+        await toolbox.connect()
+        try:
+            names = [tool.name for tool in await toolbox.tools_for(USER_ID)]
+            result = await toolbox.call(
+                "plan.add_list_items",
+                {"items": ["పాలు"], "list": "shopping"},
+                user_id=USER_ID,
+            )
+        finally:
+            await toolbox.aclose()
+
+    assert names == [
+        "plan.add_list_items",
+        "plan.list_items",
+        "plan.list_lists",
+        "plan.tick_list_items",
+    ]
+    assert json.loads(result[0])["result"] == "shopping:పాలు"
+
+
 async def test_a_plan_call_outside_the_allowlist_is_refused(fake_plan):
     url, _ = fake_plan
     toolbox = MCPToolbox(
@@ -522,7 +576,14 @@ def test_exposed_tools_default_and_parse_from_a_comma_list():
 
     assert "memory.search" in defaults.exposed_tools
     assert "reminders.create" in defaults.exposed_tools
-    assert len(defaults.exposed_tools) == 22
+    assert len(defaults.exposed_tools) == 26
+    for shopping_tool in (
+        "plan.list_lists",
+        "plan.add_list_items",
+        "plan.list_items",
+        "plan.tick_list_items",
+    ):
+        assert shopping_tool in defaults.exposed_tools
     assert parsed.exposed_tools == ["memory.search", "web.fetch"]
 
 

@@ -189,6 +189,45 @@ PLAN_TOOL_FIXTURE: list[tuple[str, str, dict[str, str], list[str]]] = [
         ["task", "items"],
     ),
     (
+        "list_lists",
+        (
+            "List every checklist you can see (shopping list, packing lists and any "
+            "card with a checklist) with its card, board and how many items are still "
+            "open."
+        ),
+        {},
+        [],
+    ),
+    (
+        "add_list_items",
+        (
+            "Add items to a list, e.g. for 'add milk and eggs to the shopping list'. "
+            "With no list it goes on the household shopping list. Items already open "
+            "on the list are skipped. Returns what was added and what was already "
+            "there."
+        ),
+        {"list": "Which list, e.g. 'shopping'", "items": "One entry per item"},
+        ["items"],
+    ),
+    (
+        "list_items",
+        (
+            "Read a list: the items still to get and the ones ticked off recently. "
+            "With no list it reads the household shopping list."
+        ),
+        {"list": "Which list, e.g. 'shopping'"},
+        [],
+    ),
+    (
+        "tick_list_items",
+        (
+            "Tick items off a list as bought or done, matching each by name. With no "
+            "list it uses the household shopping list."
+        ),
+        {"list": "Which list, e.g. 'shopping'", "items": "One entry per item to tick"},
+        ["items"],
+    ),
+    (
         "tick_checklist_item",
         (
             "Tick or untick one checklist item. Item ids come from get_task or "

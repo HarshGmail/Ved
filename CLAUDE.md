@@ -43,6 +43,8 @@ the person, the family and the notes. See the `family` topic in `docs/index.json
 When someone says "remember this", Ved saves a private note only they can read
 (`notes.remember`, `notes.recall`; `private-notes` topic), listed and deletable
 under What Ved knows.
+The family can say "add milk" (or Telugu and Hindi forms) and Ved puts it on the shared
+shopping list in Plan and reads it back (`shopping` topic).
 Each person can turn on a morning briefing (Settings > Briefing, default 07:30):
 their Plan tasks and reminders, birthdays and, for the owner, home-server health
 are gathered, written warmly in their language by one model call, pushed and

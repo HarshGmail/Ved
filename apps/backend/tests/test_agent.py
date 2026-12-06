@@ -961,6 +961,16 @@ def test_the_prompt_saves_privately_by_default_and_checks_notes_before_giving_up
     assert "notes are private" in " ".join(SYSTEM_PROMPT.split())
 
 
+def test_the_prompt_shows_how_to_add_and_read_the_shopping_list_in_any_language():
+    flattened = " ".join(SYSTEM_PROMPT.split())
+    add_call = 'plan.add_list_items with list "shopping" and items ["milk", "eggs"]'
+    assert add_call in flattened
+    assert "plan.list_items" in SYSTEM_PROMPT
+    assert "పాలు లిస్ట్‌లో పెట్టు" in SYSTEM_PROMPT
+    assert 'items ["పాలు"]' in SYSTEM_PROMPT
+    assert "reply in Telugu script" in flattened
+
+
 @pytest.mark.parametrize(
     ("code", "expected"),
     [

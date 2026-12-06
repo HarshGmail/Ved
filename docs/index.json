@@ -56,7 +56,8 @@
         "SYSTEM_PROMPT asks replies to follow the user's language and script (English, Telugu, Hindi or a mix); keep that sentence when editing the prompt. A Default reply language line from the family directory overrides that default.",
         "AgentRequest.voice is the spoken-reply flag. It adds SPOKEN_REPLY_LINE to the per-turn stamp, never to the system prompt, and reaches Agent.run and Agent.stream unchanged.",
         "Agent takes a FamilyDirectory (default NoFamilyDirectory) and reads it once per turn for the Family block; see the family topic.",
-        "A tool the toolbox marks needs_confirmation is never called by the loop: it becomes a pending action and a confirm event (permissions topic). Agent takes an optional PendingActionStore; Agent.carry_out runs an approved call."
+        "A tool the toolbox marks needs_confirmation is never called by the loop: it becomes a pending action and a confirm event (permissions topic). Agent takes an optional PendingActionStore; Agent.carry_out runs an approved call.",
+        "SYSTEM_PROMPT carries worked examples for the Plan shopping list (add, read, and a Telugu request that keeps item names as said and replies in Telugu script); they are static text, never per turn."
       ],
       "tests": [
         "apps/backend/tests/test_agent.py",
@@ -1177,7 +1178,8 @@
         "Presets (PRESETS in connections.py) are one-click starting points: Plan, MyFinances, Snappy (photos, http://ved-mcp-snappy:8200/mcp), TV remote (host.docker.internal:8766) and home-admin. The backend container maps host.docker.internal to the host gateway so the TV remote is reachable.",
         "A preset is only a name, URL and help line; the user still pastes their own token, and the connection is tested like any other.",
         "A connection's name is its tool prefix; its destructive tools are exposed but need the person's confirmation (permissions topic).",
-        "plan keeps the VED_EXPOSED_TOOLS allowlist (it includes plan.delete_reminder, which needs confirmation); other connections expose all their tools in name order, capped at 15 (40 under anthropic)."
+        "plan keeps the VED_EXPOSED_TOOLS allowlist (it includes plan.delete_reminder, which needs confirmation); other connections expose all their tools in name order, capped at 15 (40 under anthropic).",
+        "The default plan allowlist includes the shopping tools plan.list_lists, plan.add_list_items, plan.list_items and plan.tick_list_items (all non-destructive); a list is never deleted through the model."
       ],
       "tests": [
         "apps/backend/tests/test_connections.py",
@@ -1623,6 +1625,31 @@
         "mcp-servers/memory/tests/test_notes.py",
         "mcp-servers/memory/tests/test_family.py",
         "mcp-servers/reminders/tests/test_storage.py"
+      ]
+    },
+    "shopping": {
+      "summary": "Family shopping list through Plan: 'add milk' or its Telugu and Hindi forms lands on the household list in Plan, and Ved reads it back.",
+      "files": [
+        "apps/backend/src/ved_backend/config.py",
+        "apps/backend/src/ved_backend/agent.py",
+        "apps/backend/scripts/model_eval_cases.json",
+        "apps/backend/scripts/prompt_size.py"
+      ],
+      "symbols": [
+        "DEFAULT_EXPOSED_TOOLS",
+        "SYSTEM_PROMPT"
+      ],
+      "settings": [
+        "VED_EXPOSED_TOOLS"
+      ],
+      "rules": [
+        "The lists live in Plan (family-planner PR for list_lists, add_list_items, list_items, tick_list_items); Ved only exposes those tools and teaches them in SYSTEM_PROMPT. Plan matches the list name (shopping, groceries, kirana, సరుకులు, सामान), defaults to the household shopping list, creates it when missing and skips items already open.",
+        "The model passes list \"shopping\" and item names exactly as the person said them in any language; the reply follows the person's language as usual.",
+        "Under VED_LLM_PROVIDER=anthropic every plan tool except delete_* is already exposed; the allowlist matters for local models."
+      ],
+      "tests": [
+        "apps/backend/tests/test_toolbox.py",
+        "apps/backend/tests/test_agent.py"
       ]
     }
   }
