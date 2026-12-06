@@ -3,6 +3,7 @@ from mcp.client.stdio import get_default_environment
 
 from ved_backend.config import Settings
 from ved_backend.llm import ANTHROPIC
+from ved_backend.permissions import PermissionPolicy, names_from
 from ved_backend.tools.toolbox import CONNECTION_TOOL_LIMIT, REMINDERS
 
 PEOPLE = "people"
@@ -15,6 +16,13 @@ def exposed_tools_for(settings: Settings) -> list[str]:
     if settings.llm_provider == ANTHROPIC:
         return []
     return settings.exposed_tools
+
+
+def permission_policy_for(settings: Settings) -> PermissionPolicy:
+    return PermissionPolicy(
+        always_confirm=names_from(settings.confirmation_tools),
+        always_safe=names_from(settings.safe_tools),
+    )
 
 
 def connection_tool_limit_for(settings: Settings) -> int:

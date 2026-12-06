@@ -4,6 +4,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from ved_db import PendingActionStatus
 
 from ved_backend.connections import (
     TOKEN_MAX_LENGTH,
@@ -70,10 +71,24 @@ class VoiceTranscript(BaseModel):
     duration_seconds: float
 
 
+class PendingActionSummary(BaseModel):
+    id: uuid.UUID
+    tool_name: str
+    summary: str
+    status: PendingActionStatus
+    created_at: datetime
+    expires_at: datetime
+
+
+class PendingActionList(BaseModel):
+    actions: list[PendingActionSummary]
+
+
 class AgentTurn(BaseModel):
     text: str
     model: str
     tool_calls: list[ToolInvocation] = Field(default_factory=list)
+    pending_actions: list[PendingActionSummary] = Field(default_factory=list)
 
 
 class AgentReply(AgentTurn):
@@ -94,6 +109,16 @@ class ToolFinishedEvent(BaseModel):
     failed: bool
 
 
+class ConfirmationRequiredEvent(BaseModel):
+    action: PendingActionSummary
+
+
+class ActionDecidedEvent(BaseModel):
+    action_id: uuid.UUID
+    status: PendingActionStatus
+    failed: bool = False
+
+
 class ThinkingEvent(BaseModel):
     pass
 
@@ -112,6 +137,7 @@ AgentEvent = (
     | AcknowledgementEvent
     | ToolStartedEvent
     | ToolFinishedEvent
+    | ConfirmationRequiredEvent
     | AgentTurn
 )
 

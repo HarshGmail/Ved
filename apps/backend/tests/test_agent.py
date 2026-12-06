@@ -11,6 +11,8 @@ from ved_db import User
 from ved_backend import agent as agent_module
 from ved_backend.acknowledgements import DEFAULT_ACKNOWLEDGEMENT, acknowledgement_for
 from ved_backend.agent import (
+    CONFIRMATION_UNAVAILABLE_RESULT,
+    SPOKEN_CONFIRMATION_RESULT,
     SPOKEN_REPLY_LINE,
     SYSTEM_PROMPT,
     TOOL_LIMIT_MESSAGE,
@@ -28,9 +30,11 @@ from ved_backend.llm.base import (
     UserMessage,
 )
 from ved_backend.llm.stub import StubProvider
+from ved_backend.pending_actions import PendingActionRecord
 from ved_backend.schemas import (
     AcknowledgementEvent,
     AgentTurn,
+    ConfirmationRequiredEvent,
     ThinkingEvent,
     TokenEvent,
     ToolFinishedEvent,
@@ -1022,3 +1026,213 @@ async def test_streamed_turns_carry_the_language_line(toolbox):
         pass
 
     assert "Default reply language: Hindi" in provider.seen[0][-1].text
+
+
+DELETE = ToolSpec(
+    name="reminders.delete", description="", input_schema={}, needs_confirmation=True
+)
+
+
+class FakePendingActions:
+    def __init__(self, fail=False):
+        self.requests: list[tuple[uuid.UUID, str, dict]] = []
+        self._fail = fail
+
+    async def request(self, user_id, tool_name, arguments):
+        if self._fail:
+            raise RuntimeError("database down")
+        self.requests.append((user_id, tool_name, arguments))
+        now = datetime.now(UTC)
+        return PendingActionRecord(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            conversation_id=None,
+            tool_name=tool_name,
+            arguments=arguments,
+            summary=f"Delete reminder: {arguments}",
+            status="pending",
+            result=None,
+            result_failed=None,
+            created_at=now,
+            expires_at=now,
+            decided_at=None,
+        )
+
+
+def delete_call(**arguments):
+    return AssistantMessage(
+        tool_calls=[ToolCall(id="d1", name="reminders.delete", arguments=arguments)]
+    )
+
+
+def confirming_agent(provider, toolbox, pending="default"):
+    store = FakePendingActions() if pending == "default" else pending
+    return (
+        Agent(
+            provider,
+            toolbox,
+            max_tool_rounds=4,
+            timezone="Asia/Kolkata",
+            pending_actions=store,
+        ),
+        store,
+    )
+
+
+async def test_a_confirming_tool_is_not_executed_and_is_recorded_instead():
+    toolbox = FakeToolbox(tools=[CREATE, DELETE])
+    provider = ScriptedProvider(
+        [delete_call(reminder_id="r1"), AssistantMessage(text="Waiting for you.")]
+    )
+    agent, store = confirming_agent(provider, toolbox)
+
+    turn = await agent.run("delete it", (), user_id=USER_ID, user_line=USER_LINE)
+
+    assert toolbox.calls == []
+    assert store.requests == [(USER_ID, "reminders.delete", {"reminder_id": "r1"})]
+    assert [action.tool_name for action in turn.pending_actions] == [
+        "reminders.delete"
+    ]
+    assert turn.text == "Waiting for you."
+
+
+async def test_the_model_is_told_the_action_awaits_confirmation():
+    toolbox = FakeToolbox(tools=[DELETE])
+    provider = ScriptedProvider(
+        [delete_call(reminder_id="r1"), AssistantMessage(text="Waiting.")]
+    )
+    agent, _ = confirming_agent(provider, toolbox)
+
+    await agent.run("delete it", (), user_id=USER_ID, user_line=USER_LINE)
+
+    outcome = provider.seen[1][-1].outcomes[0]
+    assert "NOT been done" in outcome.content
+    assert "confirmation" in outcome.content
+    assert outcome.is_error is False
+    assert SPOKEN_CONFIRMATION_RESULT not in outcome.content
+
+
+async def test_a_spoken_turn_tells_the_model_to_ask_for_confirmation_on_screen():
+    toolbox = FakeToolbox(tools=[DELETE])
+    provider = ScriptedProvider(
+        [delete_call(reminder_id="r1"), AssistantMessage(text="Waiting.")]
+    )
+    agent, _ = confirming_agent(provider, toolbox)
+
+    await agent.run(
+        "delete it", (), user_id=USER_ID, user_line=USER_LINE, spoken=True
+    )
+
+    outcome = provider.seen[1][-1].outcomes[0]
+    assert "I need you to confirm on screen" in outcome.content
+
+
+async def test_the_stream_announces_the_confirmation_not_a_tool_run():
+    toolbox = FakeToolbox(tools=[DELETE])
+    provider = ScriptedProvider(
+        [delete_call(reminder_id="r1"), AssistantMessage(text="Waiting.")]
+    )
+    agent, _ = confirming_agent(provider, toolbox)
+
+    events = [
+        event
+        async for event in agent.stream(
+            "delete it", (), user_id=USER_ID, user_line=USER_LINE
+        )
+    ]
+
+    kinds = [type(event) for event in events]
+    assert ConfirmationRequiredEvent in kinds
+    assert ToolStartedEvent not in kinds
+    assert ToolFinishedEvent not in kinds
+    confirm = next(e for e in events if isinstance(e, ConfirmationRequiredEvent))
+    assert confirm.action.status == "pending"
+    assert events[-1].pending_actions == [confirm.action]
+
+
+async def test_a_mixed_round_runs_the_safe_call_and_holds_the_other():
+    toolbox = FakeToolbox(
+        {"reminders.create": ('{"id":"r2"}', False)}, tools=[CREATE, DELETE]
+    )
+    provider = ScriptedProvider(
+        [
+            AssistantMessage(
+                tool_calls=[
+                    ToolCall(id="a", name="reminders.delete", arguments={"x": 1}),
+                    ToolCall(id="b", name="reminders.create", arguments={"text": "t"}),
+                ]
+            ),
+            AssistantMessage(text="Done."),
+        ]
+    )
+    agent, store = confirming_agent(provider, toolbox)
+
+    turn = await agent.run("both", (), user_id=USER_ID, user_line=USER_LINE)
+
+    assert toolbox.calls == [("reminders.create", {"text": "t"})]
+    assert len(store.requests) == 1
+    outcomes = provider.seen[1][-1].outcomes
+    assert [outcome.call_id for outcome in outcomes] == ["a", "b"]
+    assert "NOT been done" in outcomes[0].content
+    assert outcomes[1].content == '{"id":"r2"}'
+    assert len(turn.pending_actions) == 1
+
+
+async def test_without_a_confirmation_channel_the_call_is_refused():
+    toolbox = FakeToolbox(tools=[DELETE])
+    provider = ScriptedProvider(
+        [delete_call(reminder_id="r1"), AssistantMessage(text="Cannot.")]
+    )
+    agent = Agent(provider, toolbox, max_tool_rounds=4, timezone="Asia/Kolkata")
+
+    turn = await agent.run("delete it", (), user_id=USER_ID, user_line=USER_LINE)
+
+    assert toolbox.calls == []
+    outcome = provider.seen[1][-1].outcomes[0]
+    assert outcome.content == CONFIRMATION_UNAVAILABLE_RESULT
+    assert outcome.is_error is True
+    assert turn.pending_actions == []
+
+
+async def test_a_failure_to_record_the_confirmation_never_runs_the_tool():
+    toolbox = FakeToolbox(tools=[DELETE])
+    provider = ScriptedProvider(
+        [delete_call(reminder_id="r1"), AssistantMessage(text="Sorry.")]
+    )
+    agent, _ = confirming_agent(provider, toolbox, FakePendingActions(fail=True))
+
+    turn = await agent.run("delete it", (), user_id=USER_ID, user_line=USER_LINE)
+
+    assert toolbox.calls == []
+    assert provider.seen[1][-1].outcomes[0].is_error is True
+    assert turn.pending_actions == []
+
+
+async def test_carry_out_runs_the_recorded_call_with_the_user_id():
+    toolbox = FakeToolbox(
+        {"reminders.delete": ('{"id":"r1"}', False)}, tools=[DELETE]
+    )
+    agent, _ = confirming_agent(ScriptedProvider([]), toolbox)
+
+    content, failed = await agent.carry_out(
+        "reminders.delete", {"reminder_id": "r1"}, USER_ID
+    )
+
+    assert (content, failed) == ('{"id":"r1"}', False)
+    assert toolbox.calls == [("reminders.delete", {"reminder_id": "r1"})]
+    assert toolbox.user_ids == [USER_ID]
+
+
+async def test_carry_out_reports_a_tool_that_is_gone():
+    toolbox = FakeToolbox(tools=[CREATE])
+    agent, _ = confirming_agent(ScriptedProvider([]), toolbox)
+
+    content, failed = await agent.carry_out("reminders.delete", {}, USER_ID)
+
+    assert failed is True
+    assert "reminders.delete" in content
+
+
+def test_the_prompt_explains_confirmation_cards():
+    assert "confirmation card" in SYSTEM_PROMPT
+    assert "never call it again" in SYSTEM_PROMPT

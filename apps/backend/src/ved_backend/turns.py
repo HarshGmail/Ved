@@ -3,12 +3,17 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 
-from ved_backend.schemas import AgentEvent, AgentReply, StreamErrorEvent
+from ved_backend.schemas import (
+    ActionDecidedEvent,
+    AgentEvent,
+    AgentReply,
+    StreamErrorEvent,
+)
 
 logger = logging.getLogger(__name__)
 
 TurnKey = tuple[uuid.UUID, uuid.UUID]
-TurnItem = AgentEvent | AgentReply | StreamErrorEvent
+TurnItem = AgentEvent | ActionDecidedEvent | AgentReply | StreamErrorEvent
 TurnBody = Callable[[], AsyncIterator[TurnItem]]
 
 

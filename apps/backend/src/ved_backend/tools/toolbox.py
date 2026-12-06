@@ -17,11 +17,11 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, TextContent, Tool
 
 from ved_backend.llm.base import ToolSpec
+from ved_backend.permissions import PermissionPolicy
 
 logger = logging.getLogger(__name__)
 
 DOMAIN_SEPARATOR = "."
-DESTRUCTIVE_TOOL_PREFIX = "delete_"
 REMOTE_TIMEOUT_SECONDS = 30.0
 REMOTE_CONNECT_TIMEOUT_SECONDS = 5.0
 REMOTE_OPEN_TIMEOUT_SECONDS = 15.0
@@ -71,10 +71,6 @@ def render_result(result: CallToolResult) -> str:
 
     parts = [block.text for block in result.content if isinstance(block, TextContent)]
     return "\n".join(parts) if parts else "(no content)"
-
-
-def is_destructive(tool_name: str) -> bool:
-    return tool_name.startswith(DESTRUCTIVE_TOOL_PREFIX)
 
 
 def declares_user_id(input_schema: dict[str, Any]) -> bool:
@@ -183,7 +179,9 @@ class MCPToolbox:
         *,
         connections: ConnectionSource = no_connections,
         connection_tool_limit: int = CONNECTION_TOOL_LIMIT,
+        policy: PermissionPolicy | None = None,
     ) -> None:
+        self._policy = policy or PermissionPolicy()
         self._servers = servers
         self._exposed_tools = frozenset(exposed_tools)
         self._connections = connections
@@ -222,7 +220,7 @@ class MCPToolbox:
             self._clients[name] = client
             exposed = 0
             for tool in listing.tools:
-                if is_destructive(tool.name) or not self._is_exposed(tool.name):
+                if not self._is_exposed(tool.name):
                     continue
                 user_scoped = declares_user_id(tool.input_schema)
                 self._routes[tool.name] = Route(
@@ -236,6 +234,9 @@ class MCPToolbox:
                             without_user_id(tool.input_schema)
                             if user_scoped
                             else tool.input_schema
+                        ),
+                        needs_confirmation=self._policy.needs_confirmation(
+                            tool.name, tool.annotations
                         ),
                     )
                 )
@@ -267,6 +268,9 @@ class MCPToolbox:
                         name=name,
                         description=tool.description or "",
                         input_schema=tool.input_schema,
+                        needs_confirmation=self._policy.needs_confirmation(
+                            name, tool.annotations
+                        ),
                     )
                 )
         self._user_routes[user_id] = routes
@@ -285,14 +289,13 @@ class MCPToolbox:
     def _exposed_remote_tools(
         self, connection: RemoteConnection, tools: list[Tool]
     ) -> list[Tool]:
-        visible = [tool for tool in tools if not is_destructive(tool.name)]
         if connection.name == PLAN:
             return [
                 tool
-                for tool in visible
+                for tool in tools
                 if self._is_exposed(f"{PLAN}{DOMAIN_SEPARATOR}{tool.name}")
             ]
-        return sorted(visible, key=lambda tool: tool.name)[
+        return sorted(tools, key=lambda tool: tool.name)[
             : self._connection_tool_limit
         ]
 
