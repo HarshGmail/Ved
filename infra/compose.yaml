@@ -121,6 +121,8 @@ services:
     restart: unless-stopped
     expose:
       - "8300"
+    environment:
+      VED_VOICE_CLONING: ${VED_VOICE_CLONING:-true}
     volumes:
       - voice-custom:/data/custom-voices
     deploy:
