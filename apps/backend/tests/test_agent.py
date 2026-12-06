@@ -1090,9 +1090,7 @@ async def test_a_confirming_tool_is_not_executed_and_is_recorded_instead():
 
     assert toolbox.calls == []
     assert store.requests == [(USER_ID, "reminders.delete", {"reminder_id": "r1"})]
-    assert [action.tool_name for action in turn.pending_actions] == [
-        "reminders.delete"
-    ]
+    assert [action.tool_name for action in turn.pending_actions] == ["reminders.delete"]
     assert turn.text == "Waiting for you."
 
 
@@ -1119,9 +1117,7 @@ async def test_a_spoken_turn_tells_the_model_to_ask_for_confirmation_on_screen()
     )
     agent, _ = confirming_agent(provider, toolbox)
 
-    await agent.run(
-        "delete it", (), user_id=USER_ID, user_line=USER_LINE, spoken=True
-    )
+    await agent.run("delete it", (), user_id=USER_ID, user_line=USER_LINE, spoken=True)
 
     outcome = provider.seen[1][-1].outcomes[0]
     assert "I need you to confirm on screen" in outcome.content
@@ -1209,9 +1205,7 @@ async def test_a_failure_to_record_the_confirmation_never_runs_the_tool():
 
 
 async def test_carry_out_runs_the_recorded_call_with_the_user_id():
-    toolbox = FakeToolbox(
-        {"reminders.delete": ('{"id":"r1"}', False)}, tools=[DELETE]
-    )
+    toolbox = FakeToolbox({"reminders.delete": ('{"id":"r1"}', False)}, tools=[DELETE])
     agent, _ = confirming_agent(ScriptedProvider([]), toolbox)
 
     content, failed = await agent.carry_out(

@@ -113,9 +113,7 @@ def waiting_reply(*extra: AssistantMessage) -> list[AssistantMessage]:
     return [delete_round(), AssistantMessage(text="Waiting for you."), *extra]
 
 
-async def test_a_confirming_tool_pauses_the_turn_and_emits_a_confirm_event(
-    wire, user
-):
+async def test_a_confirming_tool_pauses_the_turn_and_emits_a_confirm_event(wire, user):
     wiring = wire(*waiting_reply())
 
     _, events, done = await ask_to_delete(wiring, user)
@@ -150,9 +148,7 @@ async def test_the_pending_action_is_stored_and_listed_for_the_conversation(
     assert row.status == "pending"
 
 
-async def test_pending_actions_of_a_conversation_are_private(
-    wire, user, other_user
-):
+async def test_pending_actions_of_a_conversation_are_private(wire, user, other_user):
     wiring = wire(*waiting_reply())
     _, _, done = await ask_to_delete(wiring, user)
 
@@ -198,9 +194,7 @@ async def test_approving_executes_the_recorded_call_exactly_once_and_continues(
     assert texts[-1] == "It is deleted."
 
 
-async def test_the_model_is_told_the_outcome_when_the_person_approves(
-    wire, user
-):
+async def test_the_model_is_told_the_outcome_when_the_person_approves(wire, user):
     wiring = wire(*waiting_reply(AssistantMessage(text="It is deleted.")))
     client, _, done = await ask_to_delete(wiring, user)
 
@@ -311,9 +305,7 @@ async def test_an_unknown_action_is_a_404(wire, user):
     assert response.status_code == 404
 
 
-async def test_an_expired_action_is_gone_and_does_not_run(
-    wire, session_factory, user
-):
+async def test_an_expired_action_is_gone_and_does_not_run(wire, session_factory, user):
     wiring = wire(*waiting_reply())
     client, _, done = await ask_to_delete(wiring, user)
     action_id = done["pending_actions"][0]["id"]
@@ -360,9 +352,7 @@ async def test_the_model_cannot_decide_anything_through_a_tool_call(wire, user):
     wiring = wire(
         delete_round(),
         AssistantMessage(
-            tool_calls=[
-                ToolCall(id="x", name="pending-actions.approve", arguments={})
-            ]
+            tool_calls=[ToolCall(id="x", name="pending-actions.approve", arguments={})]
         ),
         AssistantMessage(text="Waiting."),
     )

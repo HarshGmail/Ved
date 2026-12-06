@@ -95,8 +95,7 @@ def test_other_annotations_leave_a_tool_safe(annotations):
 
 def test_a_name_match_wins_over_a_read_only_annotation():
     assert (
-        POLICY.needs_confirmation("mail.send_email", annotated(read_only=True))
-        is True
+        POLICY.needs_confirmation("mail.send_email", annotated(read_only=True)) is True
     )
 
 

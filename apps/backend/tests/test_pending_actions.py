@@ -123,9 +123,7 @@ async def test_a_family_note_is_described_only_for_its_author(
 
 async def test_a_reminder_is_described_by_its_text(store, session_factory, user):
     async with session_factory() as session:
-        reminder = Reminder(
-            user_id=user.id, text="Call Amma", due_at=datetime.now(UTC)
-        )
+        reminder = Reminder(user_id=user.id, text="Call Amma", due_at=datetime.now(UTC))
         session.add(reminder)
         await session.commit()
 
@@ -293,9 +291,7 @@ async def test_an_action_expires_when_its_time_passes(store, session_factory, us
         await store.check_decidable(user.id, record.id)
 
 
-async def test_a_decided_action_is_not_swept_to_expired(
-    session_factory, user
-):
+async def test_a_decided_action_is_not_swept_to_expired(session_factory, user):
     store = PendingActionStore(session_factory)
     record, _ = await attached(store, session_factory, user)
     await store.decide(user.id, record.id, approve=True)
@@ -311,9 +307,7 @@ async def test_a_decided_action_is_not_swept_to_expired(
         await store.check_decidable(user.id, record.id)
 
 
-async def test_the_result_is_stored_on_an_approved_action(
-    store, session_factory, user
-):
+async def test_the_result_is_stored_on_an_approved_action(store, session_factory, user):
     record, _ = await attached(store, session_factory, user)
     await store.decide(user.id, record.id, approve=True)
 

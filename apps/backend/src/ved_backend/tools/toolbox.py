@@ -295,9 +295,7 @@ class MCPToolbox:
                 for tool in tools
                 if self._is_exposed(f"{PLAN}{DOMAIN_SEPARATOR}{tool.name}")
             ]
-        return sorted(tools, key=lambda tool: tool.name)[
-            : self._connection_tool_limit
-        ]
+        return sorted(tools, key=lambda tool: tool.name)[: self._connection_tool_limit]
 
     async def _session(
         self, user_id: uuid.UUID, connection: RemoteConnection
