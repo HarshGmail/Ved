@@ -1,6 +1,6 @@
 import calendar
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -19,6 +19,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
     text,
@@ -33,6 +34,8 @@ SHA256_HEX_LENGTH = 64
 EMAIL_MAX_LENGTH = 320
 CONNECTION_NAME_MAX_LENGTH = 20
 FAMILY_NOTE_MAX_LENGTH = 1000
+FAMILY_PERSON_ID_MAX_LENGTH = 100
+DEFAULT_BRIEFING_TIME = time(7, 30)
 PRIVATE_NOTE_MAX_LENGTH = 1000
 
 CONVERSATION_MESSAGE_SEQUENCE = Sequence("conversation_messages_sequence_seq")
@@ -260,6 +263,52 @@ class PrivateNote(Base):
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
+class BriefingSettings(Base):
+    __tablename__ = "briefing_settings"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            ondelete="CASCADE",
+            name="fk_briefing_settings_user_id_users",
+        ),
+        primary_key=True,
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    send_at: Mapped[time] = mapped_column(
+        Time, default=DEFAULT_BRIEFING_TIME, server_default=text("'07:30:00'")
+    )
+    birthday_alerts: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
+    last_briefing_on: Mapped[date | None] = mapped_column(Date, default=None)
+
+
+class FamilyBirthdayAlert(Base):
+    __tablename__ = "family_birthday_alerts"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "family_person_id",
+            "year",
+            name="uq_family_birthday_alerts_user_person_year",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = owner_column("family_birthday_alerts")
+    family_person_id: Mapped[str] = mapped_column(String(FAMILY_PERSON_ID_MAX_LENGTH))
+    year: Mapped[int] = mapped_column(SmallInteger)
+    sent_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
     )
 
 

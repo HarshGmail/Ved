@@ -1,9 +1,11 @@
 from ved_db import (
     Base,
+    BriefingSettings,
     Conversation,
     ConversationMessage,
     Document,
     DocumentChunk,
+    FamilyBirthdayAlert,
     FamilyNote,
     LlmBalance,
     LlmUsage,
@@ -16,10 +18,12 @@ from ved_db import (
 
 __all__ = [
     "Base",
+    "BriefingSettings",
     "Conversation",
     "ConversationMessage",
     "Document",
     "DocumentChunk",
+    "FamilyBirthdayAlert",
     "FamilyNote",
     "LlmBalance",
     "LlmUsage",

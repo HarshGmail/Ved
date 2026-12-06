@@ -18,6 +18,8 @@ pytestmark = pytest.mark.skipif(
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 REVISION_BEFORE_USERS = "0c5bb64b7977"
 REVISION_BEFORE_FAMILY_NOTES = "b41e7c9d2a6f"
+REVISION_BEFORE_PRIVATE_NOTES = "d7a3f0b8c215"
+REVISION_BEFORE_BRIEFING = "e5b8c2a97d41"
 OWNED_TABLES = (
     "people",
     "reminders",
@@ -172,9 +174,25 @@ async def test_private_notes_are_added_and_removed_by_their_own_revision(engine)
     table = await scalar(engine, "SELECT to_regclass('private_notes')")
     assert table == "private_notes"
 
-    alembic("downgrade", "-1")
+    alembic("downgrade", REVISION_BEFORE_PRIVATE_NOTES)
     assert await scalar(engine, "SELECT to_regclass('private_notes')") is None
     assert await scalar(engine, "SELECT to_regclass('family_notes')") == "family_notes"
+
+    alembic("upgrade", "head")
+    alembic("check")
+
+
+async def test_briefing_tables_are_added_and_removed_by_their_own_revision(engine):
+    alembic("upgrade", "head")
+    for table in ("briefing_settings", "family_birthday_alerts"):
+        assert await scalar(engine, f"SELECT to_regclass('{table}')") == table
+
+    alembic("downgrade", REVISION_BEFORE_BRIEFING)
+    for table in ("briefing_settings", "family_birthday_alerts"):
+        assert await scalar(engine, f"SELECT to_regclass('{table}')") is None
+    assert (
+        await scalar(engine, "SELECT to_regclass('private_notes')") == "private_notes"
+    )
 
     alembic("upgrade", "head")
     alembic("check")

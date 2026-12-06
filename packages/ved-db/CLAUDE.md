@@ -15,6 +15,10 @@ import these models through `[tool.uv.sources]` (path, editable).
   unique per user, not globally. Tests add users with `ved_db.testing.add_user`.
 - **`private_notes` is owned per user** (`owner_column`, cascade on delete); no one
   reads another person's rows.
+- **`briefing_settings` is keyed by `user_id`** (one row per person, cascade on
+  delete; no row means the defaults) and `family_birthday_alerts` is owned per
+  user and unique on `(user_id, family_person_id, year)`, which is what makes a
+  birthday push once-a-year.
 - **`family_notes` is the shared exception to per-user ownership.** Its
   `author_user_id` is nullable (`ON DELETE SET NULL`) and is not an owner
   column; every user may read every note.

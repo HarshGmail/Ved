@@ -26,6 +26,9 @@ from ved_db import MCPConnection, User
 
 from ved_backend.access import require_access
 from ved_backend.agent import Agent
+from ved_backend.briefing.remote import ConnectionRemoteTools
+from ved_backend.briefing.routes import router as briefing_router
+from ved_backend.briefing.wiring import build_briefing
 from ved_backend.config import MEBIBYTE, settings
 from ved_backend.connections import (
     PRESETS,
@@ -216,6 +219,17 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
             if background is not None
         ],
     )
+    briefing = build_briefing(
+        session_factory,
+        push=push,
+        family=family,
+        provider=provider,
+        remote=ConnectionRemoteTools(connections.enabled_for),
+        timezone=settings.timezone,
+        owner_email=settings.owner_email,
+        poll_seconds=settings.scheduler_poll_seconds,
+    )
+    application.state.briefing = briefing
     application.state.indexer = indexer
     application.state.document_indexer = document_indexer
     application.state.documents = DocumentLibrary(
@@ -240,9 +254,11 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     if not push.configured:
         logger.warning("Push is not configured — due reminders will only be logged")
     scheduler.start()
+    briefing.scheduler.start()
     try:
         yield
     finally:
+        await briefing.scheduler.stop()
         await scheduler.stop()
         await document_indexer.aclose()
         if indexer is not None:
@@ -264,6 +280,8 @@ app = FastAPI(
     lifespan=lifespan,
     dependencies=[Depends(require_access)],
 )
+
+app.include_router(briefing_router)
 
 app.add_middleware(
     CORSMiddleware,
