@@ -43,6 +43,11 @@ the person, the family and the notes. See the `family` topic in `docs/index.json
 When someone says "remember this", Ved saves a private note only they can read
 (`notes.remember`, `notes.recall`; `private-notes` topic), listed and deletable
 under What Ved knows.
+Each person can turn on a morning briefing (Settings > Briefing, default 07:30):
+their Plan tasks and reminders, birthdays and, for the owner, home-server health
+are gathered, written warmly in their language by one model call, pushed and
+saved as a conversation. Family members are also told on each other's birthdays
+at 09:00 (`briefing` topic).
 
 Not yet: the permission layer, voice in the web client. Phone access (`./ved
 phone`) is wired but unverified until Tailscale is installed. A home server

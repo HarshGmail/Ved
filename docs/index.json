@@ -15,7 +15,8 @@
     "per_user_data": "done: users table, Access email picks the user, chats, memory, documents, people, reminders and push are per person; owner from VED_OWNER_EMAIL",
     "claude_provider": "done: Claude Haiku 5.5 through Anthropic's SDK behind VED_LLM_PROVIDER=anthropic, with the person's MCP connections exposed to it; Ved's connection-aware stamp and no-email labels; Settings shows Claude credit left, counted from each response's usage against an owner-entered balance.",
     "family_directory": "done: Ved reads the household directory from home-admin (VED_FAMILY_DIRECTORY_URL/TOKEN), knows who is speaking and replies in their language, lists the family in the system prompt, shares opt-in family notes (family.remember / family.notes) and shows it all under Settings > What Ved knows",
-    "private_notes": "done: 'remember this just for me' saves a per-user private note (notes.remember / notes.recall); Settings > What Ved knows lists them above the family notes with Delete"
+    "private_notes": "done: 'remember this just for me' saves a per-user private note (notes.remember / notes.recall); Settings > What Ved knows lists them above the family notes with Delete",
+    "daily_briefing": "done: opt-in morning briefing (push plus a saved conversation) and family birthday notifications; Settings > Briefing. See the briefing topic."
   },
   "topics": {
     "agent-loop": {
@@ -825,7 +826,8 @@
         "apps/web-client/src/app/settings/claude-usage.tsx",
         "apps/web-client/src/app/settings/claude-usage.module.css",
         "apps/web-client/src/app/settings/what-ved-knows.tsx",
-        "apps/web-client/src/app/settings/what-ved-knows.module.css"
+        "apps/web-client/src/app/settings/what-ved-knows.module.css",
+        "apps/web-client/src/app/settings/briefing-controls.tsx"
       ],
       "rules": [
         "Check node_modules/next/dist/docs/ before writing Next code.",
@@ -840,7 +842,7 @@
         "The typing indicator (TypingIndicator in chat.tsx) shows three CSS-animated dots from send until the first reply text, with the tool, acknowledgement or thinking label beside them, and in the answering placeholder after a refresh. It has role=status and aria-label=\"Ved is typing\", and reduced motion swaps the bounce for an opacity pulse.",
         "Connections lives in Settings (/settings#integrations); /connections redirects there. It calls connector.* only, shows a per-connection on/off switch, Test and Remove, and offers the Plan and MyFinances presets or a custom server.",
         "The home top bar holds conversations, new conversation and a gear to /settings, plus a backend status dot whose tooltip and aria-label carry the full status text. The reminder banner appears only while reminders are off or failed and links to /settings#notifications.",
-        "Settings (/settings) has sections Integrations, What Ved knows, Claude usage, Notifications, Install app, Appearance, Voice and About, in that order; each section id is a hash target.",
+        "Settings (/settings) has sections Integrations, What Ved knows, Claude usage, Briefing, Notifications, Install app, Appearance, Voice and About, in that order; each section id is a hash target.",
         "The theme is stored under localStorage key ved.theme (system, light or dark). THEME_INIT_SCRIPT in the layout head sets data-theme before paint; globals.css lets data-theme override prefers-color-scheme.",
         "The mic and speaker controls exist only when the browser supports them; see the read-aloud topic."
       ],
@@ -1424,6 +1426,85 @@
         "apps/backend/tests/test_migration.py",
         "mcp-servers/memory/tests/test_family.py",
         "mcp-servers/memory/tests/test_parse.py"
+      ]
+    },
+    "briefing": {
+      "summary": "Daily morning briefing (Web Push plus a saved conversation) and family birthday notifications, run by a BriefingScheduler separate from the reminder scheduler.",
+      "files": [
+        "apps/backend/src/ved_backend/briefing/schedule.py",
+        "apps/backend/src/ved_backend/briefing/settings_store.py",
+        "apps/backend/src/ved_backend/briefing/content.py",
+        "apps/backend/src/ved_backend/briefing/sources.py",
+        "apps/backend/src/ved_backend/briefing/remote.py",
+        "apps/backend/src/ved_backend/briefing/writer.py",
+        "apps/backend/src/ved_backend/briefing/phrases.py",
+        "apps/backend/src/ved_backend/briefing/service.py",
+        "apps/backend/src/ved_backend/briefing/birthday_alerts.py",
+        "apps/backend/src/ved_backend/briefing/scheduler.py",
+        "apps/backend/src/ved_backend/briefing/routes.py",
+        "apps/backend/src/ved_backend/briefing/schemas.py",
+        "apps/backend/src/ved_backend/briefing/wiring.py",
+        "apps/backend/src/ved_backend/main.py",
+        "apps/backend/migrations/versions/f2c9a4d81b65_add_briefing_settings_and_family_birthday_alerts.py",
+        "packages/ved-db/src/ved_db/models.py",
+        "apps/web-client/src/app/settings/briefing-controls.tsx",
+        "apps/web-client/src/app/settings/settings-panel.tsx",
+        "apps/web-client/src/connector/index.ts",
+        "apps/web-client/src/connector/types.ts"
+      ],
+      "symbols": [
+        "BriefingSettings",
+        "FamilyBirthdayAlert",
+        "BriefingSettingsStore",
+        "due_briefing_day",
+        "CATCH_UP_WINDOW",
+        "BriefingContext",
+        "BriefingSection",
+        "BriefingSource",
+        "gather_sections",
+        "PlanTasksSource",
+        "PlanRemindersSource",
+        "OwnRemindersSource",
+        "BirthdaysSource",
+        "MachinesSource",
+        "FailedDeploysSource",
+        "RemoteTools",
+        "ConnectionRemoteTools",
+        "READ_ONLY_TOOLS",
+        "BriefingWriter",
+        "BriefingService",
+        "FamilyBirthdayAlerts",
+        "BriefingScheduler",
+        "build_briefing",
+        "BriefingControls",
+        "briefingSettings",
+        "updateBriefingSettings",
+        "sendBriefingNow"
+      ],
+      "endpoints": [
+        "GET /briefing/settings",
+        "PUT /briefing/settings",
+        "POST /briefing/send"
+      ],
+      "rules": [
+        "Off by default. briefing_settings has one row per user (enabled, send_at default 07:30 in VED_TIMEZONE, birthday_alerts default on, last_briefing_on); no row means the defaults.",
+        "BriefingScheduler polls every VED_SCHEDULER_POLL_SECONDS in its own task, so a slow model never delays reminders. A briefing is due from send_at until two hours later (it also spans midnight); later than that it is skipped.",
+        "At most once per person per day: the day is claimed with an atomic UPDATE on last_briefing_on before building, and the claim is released if building raises so it retries while still due. Restarts and two instances cannot double-send.",
+        "Each source is small and independent. gather_sections gives each a 30 s timeout and drops any that raises; a person without the connection is dropped quietly. Sources: Plan tasks due today or overdue (with open checklist items) and Plan reminders due today or missed (birthday kinds left out), Ved's own reminders for today, birthdays today and in the next 7 days from the family directory and the person's own people list (de-duplicated by name), and for the owner only home-admin machines (up, fullest disk, last backup age) and failed deploys in the last day.",
+        "Remote data is read only: READ_ONLY_TOOLS is an allowlist per connection name (plan: list_my_tasks, my_due_reminders; home: machines_status, recent_deploys) and anything else raises before a connection opens. It reuses the person's own connections through ConnectionStore.enabled_for, opening a short-lived session per call.",
+        "Exactly one model call writes the briefing, with no tools, in the person's directory language (en, te, hi; English otherwise) and under about 120 words. The facts are marked as data, not instructions. No sections means no model call and a short template line; a model failure falls back to the plain facts.",
+        "A briefing is saved as a conversation titled 'Briefing — 6 Dec 2026' with one assistant message (model ved-briefing) and pushed with title 'Good morning, <name>' (localised), tag briefing and url /?c=<id>. The name is the directory name, else the account name, else none.",
+        "POST /briefing/send builds and sends one immediately for the caller, even when the briefing is off, and does not use up the day's claim.",
+        "Family birthday alerts run in the same scheduler from 09:00 local on the day: everyone else with a Ved account (matched by directory email) and a push device gets 'Today is <name>'s birthday' in their language; the birthday person gets a greeting instead. Opting out of Family birthday alerts skips alerts about others but not one's own greeting.",
+        "family_birthday_alerts is unique on (user_id, family_person_id, year) and inserted before sending; the row is deleted when nobody was reached so the next tick retries. People without a push device are not claimed, so a device added later that day still gets it. Feb 29 falls on Feb 28 in other years.",
+        "Neither feature fires when push is not configured; a briefing is still saved by Send me one now."
+      ],
+      "tests": [
+        "apps/backend/tests/test_briefing_schedule.py",
+        "apps/backend/tests/test_briefing_content.py",
+        "apps/backend/tests/test_briefing_service.py",
+        "apps/backend/tests/test_family_birthday_alerts.py",
+        "apps/backend/tests/test_migration.py"
       ]
     }
   }
