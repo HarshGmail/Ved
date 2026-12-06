@@ -29,6 +29,13 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 MessageRole = Literal["user", "assistant"]
 DocumentStatus = Literal["pending", "indexed", "failed"]
+PendingActionStatus = Literal["pending", "approved", "denied", "expired"]
+PENDING_ACTION_STATUSES: tuple[PendingActionStatus, ...] = (
+    "pending",
+    "approved",
+    "denied",
+    "expired",
+)
 DOCUMENT_STATUSES: tuple[DocumentStatus, ...] = ("pending", "indexed", "failed")
 SHA256_HEX_LENGTH = 64
 EMAIL_MAX_LENGTH = 320
@@ -37,6 +44,8 @@ FAMILY_NOTE_MAX_LENGTH = 1000
 FAMILY_PERSON_ID_MAX_LENGTH = 100
 DEFAULT_BRIEFING_TIME = time(7, 30)
 PRIVATE_NOTE_MAX_LENGTH = 1000
+PENDING_ACTION_TOOL_MAX_LENGTH = 200
+PENDING_ACTION_SUMMARY_MAX_LENGTH = 500
 
 CONVERSATION_MESSAGE_SEQUENCE = Sequence("conversation_messages_sequence_seq")
 
@@ -309,6 +318,46 @@ class FamilyBirthdayAlert(Base):
     year: Mapped[int] = mapped_column(SmallInteger)
     sent_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class PendingAction(Base):
+    __tablename__ = "pending_actions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'denied', 'expired')",
+            name="ck_pending_actions_status_known",
+        ),
+        Index("ix_pending_actions_conversation", "conversation_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = owner_column("pending_actions")
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "conversations.id",
+            ondelete="CASCADE",
+            name="fk_pending_actions_conversation_id_conversations",
+        ),
+        default=None,
+    )
+    tool_name: Mapped[str] = mapped_column(String(PENDING_ACTION_TOOL_MAX_LENGTH))
+    arguments: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    summary: Mapped[str] = mapped_column(String(PENDING_ACTION_SUMMARY_MAX_LENGTH))
+    status: Mapped[PendingActionStatus] = mapped_column(
+        String(16), default="pending", server_default="pending"
+    )
+    result: Mapped[str | None] = mapped_column(Text, default=None)
+    result_failed: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
     )
 
 
