@@ -573,12 +573,14 @@ async def stream_decision(
         else:
             yield ActionDecidedEvent(action_id=decided.id, status="denied")
             prompt = declined_prompt(decided)
-    except (
-        PendingActionNotFoundError,
-        PendingActionExpiredError,
-        PendingActionAlreadyDecidedError,
-    ) as error:
-        yield StreamErrorEvent(detail=str(error) or PENDING_ACTION_NOT_FOUND_MESSAGE)
+    except PendingActionNotFoundError:
+        yield StreamErrorEvent(detail=PENDING_ACTION_NOT_FOUND_MESSAGE)
+        return
+    except PendingActionExpiredError:
+        yield StreamErrorEvent(detail=PENDING_ACTION_EXPIRED_MESSAGE)
+        return
+    except PendingActionAlreadyDecidedError as error:
+        yield StreamErrorEvent(detail=str(error))
         return
     except Exception:
         logger.exception("Recording a decision failed")

@@ -371,3 +371,27 @@ async def test_the_model_cannot_decide_anything_through_a_tool_call(wire, user):
 
     assert ("reminders.delete", RECORDED_ARGUMENTS) not in wiring.toolbox.calls
     assert done["pending_actions"][0]["status"] == "pending"
+
+
+async def test_losing_the_race_after_the_check_is_reported_as_a_stream_error(
+    wire, session_factory, user
+):
+    from ved_backend.main import stream_decision
+    from ved_backend.users import speaker_for
+
+    wiring = wire(*waiting_reply(AssistantMessage(text="Done.")))
+    client, _, done = await ask_to_delete(wiring, user)
+    action_id = uuid.UUID(done["pending_actions"][0]["id"])
+    record = await wiring.pending.check_decidable(user.id, action_id)
+    await wiring.pending.decide(user.id, action_id, approve=True)
+
+    items = [
+        item
+        async for item in stream_decision(
+            user.id, speaker_for(user, None), record, approve=True
+        )
+    ]
+
+    assert [type(item).__name__ for item in items] == ["StreamErrorEvent"]
+    assert "already approved" in items[0].detail
+    assert wiring.toolbox.calls == []
