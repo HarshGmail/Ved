@@ -28,6 +28,11 @@ Next.js 16 App Router + TypeScript PWA. Look topics up in
   (`connector.deletePrivateNote`), family notes only your own
   (`connector.deleteFamilyNote`). The directory is edited in home-admin,
   never here.
+- **Settings has a "Briefing" section** (`settings/briefing-controls.tsx`): a
+  switch, a time picker (local time in the server's timezone), a family birthday
+  alerts switch and "Send me one now". It reads and saves through
+  `connector.briefingSettings`, `connector.updateBriefingSettings` and
+  `connector.sendBriefingNow`; a failed save reverts the control.
 - **Assistant replies render as markdown** through `markdown-reply.tsx`. Raw
   HTML is never rendered; links open with `rel="noopener noreferrer"`.
 - **Every icon is generated from `assets/ved-mark.png`** by

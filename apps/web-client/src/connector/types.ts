@@ -57,6 +57,24 @@ export interface PushTestResult {
   expired: number;
 }
 
+export interface BriefingSettings {
+  enabled: boolean;
+  send_at: string;
+  birthday_alerts: boolean;
+  timezone: string;
+}
+
+export interface BriefingSettingsUpdate {
+  enabled?: boolean;
+  send_at?: string;
+  birthday_alerts?: boolean;
+}
+
+export interface BriefingSendResult {
+  conversation_id: string;
+  devices_reached: number;
+}
+
 export interface ConversationSummary {
   id: string;
   title: string | null;

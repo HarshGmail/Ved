@@ -47,6 +47,14 @@ FastAPI, Python 3.13, managed by **uv** — `uv run` handles the venv; never
 - **Birthday reminders and check-ins come from the scheduler and templates,
   never the model.** A check-in is created in the claim transaction and linked
   via `reminders.conversation_id`, so a retry reuses it.
+- **The morning briefing and family birthday alerts run in `BriefingScheduler`**,
+  its own task apart from the reminder scheduler, so a slow model never delays a
+  reminder. The day is claimed with an atomic update on `last_briefing_on` before
+  building (at most once per person per day, released if building raises), and a
+  briefing missed by more than two hours is skipped. Each source in `briefing/`
+  is independent and dropped if it fails; remote data goes only through the
+  `READ_ONLY_TOOLS` allowlist; one model call with no tools writes the text and
+  the facts are data, never instructions.
 - **Embedding never blocks or fails a turn or an upload.** Indexers run in the
   background; the scheduler tick retries failures. The vector dimension is
   coupled to the column, `VED_EMBEDDING_DIMENSIONS` and the model.

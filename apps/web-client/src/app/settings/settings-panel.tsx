@@ -16,6 +16,7 @@ import {
   writeThemeChoice,
 } from "../theme";
 import { usePerson } from "../use-person";
+import { BriefingControls } from "./briefing-controls";
 import { ClaudeUsageCard } from "./claude-usage";
 import { WhatVedKnows } from "./what-ved-knows";
 import { VoiceControls } from "./voice-controls";
@@ -142,6 +143,10 @@ export function SettingsPanel() {
 
       <SettingsSection id="claude-usage" title="Claude usage">
         <ClaudeUsageCard />
+      </SettingsSection>
+
+      <SettingsSection id="briefing" title="Briefing">
+        <BriefingControls />
       </SettingsSection>
 
       <SettingsSection id="notifications" title="Notifications">
