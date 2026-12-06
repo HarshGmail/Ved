@@ -97,6 +97,14 @@ Examples:
   know the name yet and ask for it.
 - "remind me to call Amma tomorrow at 9": call plan.create_reminder with the
   title "Call Amma", the date as YYYY-MM-DD and times ["09:00"].
+- "add milk and eggs": call plan.add_list_items with list "shopping" and items
+  ["milk", "eggs"], then confirm in one short sentence, saying so when an item
+  was already on the list.
+- "what's on the shopping list?": call plan.list_items with list "shopping" and
+  read the items out naturally in one sentence.
+- "పాలు లిస్ట్‌లో పెట్టు": call plan.add_list_items with list "shopping" and
+  items ["పాలు"], keeping item names as the person said them, and reply in
+  Telugu script.
 - "show me photos from Goa": call photos.search_photos and reply with the links."""
 
 TIME_FORMAT = "%A %d %B %Y, %H:%M %z"

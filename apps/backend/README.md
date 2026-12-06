@@ -359,7 +359,7 @@ Settings read `VED_`-prefixed env vars, or a local `.env`. See `.env.example`.
 | `VED_PLAN_MCP_URL` | `http://family-planner:3456/api/mcp` | Plan's MCP endpoint |
 | `VED_PLAN_MCP_TOKEN` | unset | Plan token for the owner when the owner has no `plan` connection |
 | `VED_SECRET_KEY` | unset | Fernet key that encrypts connection tokens; `./ved server` and `./ved setup` generate it |
-| `VED_EXPOSED_TOOLS` | 12 tools (memory, documents, web, people, Plan reminders and tasks) | Comma list or JSON list of tool names the model sees; empty exposes all |
+| `VED_EXPOSED_TOOLS` | 26 tools (memory, documents, family and private notes, web, people, reminders and Plan reminders, tasks and shopping lists) | Comma list or JSON list of tool names the model sees; empty exposes all |
 
 `VED_TIMEZONE` is not cosmetic. The reminders server rejects timestamps without
 a UTC offset, so this is what turns "8 PM" into `20:00+05:30` rather than a

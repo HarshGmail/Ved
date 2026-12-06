@@ -25,15 +25,28 @@
     {
       "type": "function",
       "function": {
-        "name": "add_checklist_items",
-        "description": "Add items to one of the user's checklists, such as a shopping list.",
+        "name": "add_list_items",
+        "description": "Add items to a list, such as the household shopping list. Keep item names as the person said them.",
         "parameters": {
           "type": "object",
           "properties": {
-            "task": {"type": "string", "description": "Name of the checklist"},
+            "list": {"type": "string", "description": "List name, shopping by default"},
             "items": {"type": "array", "items": {"type": "string"}}
           },
-          "required": ["task", "items"]
+          "required": ["items"]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "list_items",
+        "description": "Read a list: what is still to get and what was ticked off recently.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "list": {"type": "string", "description": "List name, shopping by default"}
+          }
         }
       }
     },
@@ -123,9 +136,11 @@
     {"prompt": "Remind me to renew my passport on 1 December", "expect_tool": "create_reminder", "expect_args": {"date": null}},
     {"prompt": "kal subah 9 baje Amma ko call karna yaad dilana", "expect_tool": "create_reminder", "expect_args": {"title": null, "date": null}},
     {"prompt": "Mujhe shaam 8 baje medicine lene ka reminder set karo", "expect_tool": "create_reminder", "expect_args": {"times": null}},
-    {"prompt": "Add milk and eggs to the shopping list", "expect_tool": "add_checklist_items", "expect_args": {"items": null}},
-    {"prompt": "Put bread, butter and jam on my groceries list", "expect_tool": "add_checklist_items", "expect_args": {"items": null}},
-    {"prompt": "Shopping list mein atta aur chini add karo", "expect_tool": "add_checklist_items", "expect_args": {"items": null}},
+    {"prompt": "Add milk and eggs to the shopping list", "expect_tool": "add_list_items", "expect_args": {"items": null}},
+    {"prompt": "Put bread, butter and jam on my groceries list", "expect_tool": "add_list_items", "expect_args": {"items": null}},
+    {"prompt": "Shopping list mein atta aur chini add karo", "expect_tool": "add_list_items", "expect_args": {"items": null}},
+    {"prompt": "పాలు లిస్ట్‌లో పెట్టు", "expect_tool": "add_list_items", "expect_args": {"items": null}},
+    {"prompt": "What's on the shopping list?", "expect_tool": "list_items", "expect_args": {}},
     {"prompt": "What's on my plate today?", "expect_tool": "list_my_tasks", "expect_args": {}},
     {"prompt": "Mere aaj ke tasks kya hain?", "expect_tool": "list_my_tasks", "expect_args": {}},
     {"prompt": "Create a task to send the invoice to Ravi by Friday", "expect_tool": "create_task", "expect_args": {"title": null, "dueDate": null}},

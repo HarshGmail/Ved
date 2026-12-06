@@ -82,6 +82,9 @@ FastAPI, Python 3.13, managed by **uv** — `uv run` handles the venv; never
   reminder's push goes only to its owner's subscriptions. The user id reaches
   tools through `Agent` to `MCPToolbox.call(..., user_id=)`, never the prompt.
 - **Claude spend is counted, not fetched.** Anthropic gives no balance for this key, so `AnthropicProvider` reports each final message's usage through `on_usage` (`UsageStore.record`, injected by `build_provider`) and `llm/pricing.py` prices it. The owner types the balance in; `llm_usage` is shared, not per user.
+- **Shopping lists live in Plan.** Ved exposes `plan.list_lists`, `plan.add_list_items`,
+  `plan.list_items` and `plan.tick_list_items` (in `DEFAULT_EXPOSED_TOOLS`) and shows
+  them in `SYSTEM_PROMPT` examples; no list-deleting tool is ever exposed.
 - MCP servers start once in the lifespan and stay open; one that fails to start
   is logged and skipped. The package is `tools/`, not `mcp/` (that would shadow
   the SDK).

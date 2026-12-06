@@ -46,6 +46,10 @@ DEFAULT_EXPOSED_TOOLS = [
     "plan.search_tasks",
     "plan.add_checklist_items",
     "plan.create_task",
+    "plan.list_lists",
+    "plan.add_list_items",
+    "plan.list_items",
+    "plan.tick_list_items",
 ]
 DEFAULT_SAFE_TOOLS = [
     "plan.add_purchase",
