@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from ved_db import Reminder
+from ved_db import Person, Reminder
 
 from ved_reminders import storage
 from ved_reminders.storage import ReminderNotFoundError
@@ -146,3 +146,48 @@ async def test_another_users_reminder_cannot_be_completed_or_moved(
     row = await session.get(Reminder, reminder_id)
     assert row.completed_at is None
     assert row.due_at.isoformat() == created.due_at
+
+
+async def test_delete_removes_the_reminder_and_returns_what_it_was(session, user):
+    created = await storage.create_reminder(session, user.id, "Call Amma", at(2))
+
+    deleted = await storage.delete_reminder(session, user.id, uuid.UUID(created.id))
+
+    assert deleted.text == "Call Amma"
+    remaining = await storage.list_reminders(
+        session, user.id, include_completed=True, limit=10
+    )
+    assert remaining == []
+
+
+async def test_delete_of_another_users_reminder_is_not_found(
+    session, user, other_user
+):
+    created = await storage.create_reminder(session, other_user.id, "private", at(2))
+
+    with pytest.raises(ReminderNotFoundError):
+        await storage.delete_reminder(session, user.id, uuid.UUID(created.id))
+
+    kept = await storage.list_reminders(
+        session, other_user.id, include_completed=True, limit=10
+    )
+    assert len(kept) == 1
+
+
+async def test_delete_unknown_id_raises(session, user):
+    with pytest.raises(ReminderNotFoundError):
+        await storage.delete_reminder(session, user.id, uuid.uuid4())
+
+
+async def test_a_birthday_reminder_cannot_be_deleted(session, user):
+    person = Person(user_id=user.id, name="Amma", birth_month=3, birth_day=9)
+    session.add(person)
+    await session.commit()
+    reminder = Reminder(
+        user_id=user.id, text="Amma's birthday", due_at=at(5), person_id=person.id
+    )
+    session.add(reminder)
+    await session.commit()
+
+    with pytest.raises(storage.BirthdayReminderError):
+        await storage.delete_reminder(session, user.id, reminder.id)

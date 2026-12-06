@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from ved_db import FamilyNote, User
 
@@ -14,7 +14,14 @@ class SavedFamilyNote(BaseModel):
     text: str = Field(description="What was saved")
 
 
+class NoteNotFoundError(LookupError):
+    def __init__(self, note_id: uuid.UUID) -> None:
+        super().__init__(f"No family note of yours with id {note_id}")
+        self.note_id = note_id
+
+
 class FamilyNoteEntry(BaseModel):
+    id: str = Field(description="Id to pass to family.forget")
     text: str = Field(description="What the note says")
     author: str = Field(description="Who told Ved, by name")
     created_at: datetime = Field(description="When it was saved")
@@ -45,9 +52,26 @@ async def recent_notes(
     rows = await session.execute(statement)
     return [
         FamilyNoteEntry(
+            id=str(note.id),
             text=note.text,
             author=author_name or UNKNOWN_AUTHOR,
             created_at=note.created_at,
         )
         for note, author_name in rows
     ]
+
+
+async def delete_note(
+    session: AsyncSession, user_id: uuid.UUID, note_id: uuid.UUID
+) -> SavedFamilyNote:
+    deleted = (
+        await session.execute(
+            delete(FamilyNote)
+            .where(FamilyNote.id == note_id, FamilyNote.author_user_id == user_id)
+            .returning(FamilyNote.id, FamilyNote.text)
+        )
+    ).one_or_none()
+    if deleted is None:
+        raise NoteNotFoundError(note_id)
+    await session.commit()
+    return SavedFamilyNote(id=str(deleted.id), text=deleted.text)
