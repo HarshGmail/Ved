@@ -428,7 +428,8 @@
         "The mic level and the playback level drive the rings through the --level CSS variable, written from requestAnimationFrame. Reduced motion skips the loop and keeps the rings still.",
         "After each listen the mic stream is stopped (every track) and dropped before Ved speaks, and the shared AudioContext is woken. On iPhone a live getUserMedia stream routes playback to the earpiece and can suspend the context. If the context stays suspended, that sentence uses the device voice, the rest of the turn does too, and the overlay shows Tap to hear, which resumes the context and replays the held sentence.",
         "When a voice turn's reply carries pending_actions, the overlay notice reads 'Confirm on screen, then tap End'; the card is in the chat behind the overlay.",
-        "The speaker button in the overlay's top corner mutes Ved's voice (aria-pressed, saved as muted in ved.voice). Muting stops the current speech at once, the reply keeps streaming into the chat unspoken, and listening resumes as soon as the reply finishes. Unmuting speaks from the next complete sentence; createSpeechStream takes an isMuted callback read per sentence."
+        "The speaker button in the overlay's top corner mutes Ved's voice (aria-pressed, saved as muted in ved.voice). Muting stops the current speech at once, the reply keeps streaming into the chat unspoken, and listening resumes as soon as the reply finishes. Unmuting speaks from the next complete sentence; createSpeechStream takes an isMuted callback read per sentence.",
+        "The mic button (top left) turns listening off for the session without stopping Ved: the current take is dropped, replies keep streaming and being spoken, and after a reply the overlay waits with 'Mic is off' until the mic button or the emblem turns it back on. It is session state (TalkState.micOff), not saved."
       ],
       "tests": []
     },

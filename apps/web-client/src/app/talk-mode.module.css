@@ -96,6 +96,11 @@
   cursor: pointer;
 }
 
+.mic {
+  right: auto;
+  left: calc(var(--safe-left) + 1.25rem);
+}
+
 .mute[aria-pressed="true"] {
   border-color: color-mix(in srgb, #388bfd 60%, transparent);
   background: color-mix(in srgb, #388bfd 18%, transparent);
