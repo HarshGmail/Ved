@@ -268,6 +268,20 @@
   font-size: 0.875rem;
 }
 
+.timeInput {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.625rem;
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeInput:focus-visible,
 .select:focus-visible {
   outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
   outline-offset: 2px;
@@ -294,4 +308,10 @@
   font-weight: 600;
   opacity: 0.75;
   overflow-wrap: anywhere;
+}
+
+.hint a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

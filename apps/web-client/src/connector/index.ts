@@ -14,6 +14,9 @@ import { createEventStreamClient } from "./sse";
 import { createStreamClient } from "./stream";
 import type {
   AgentReply,
+  BriefingSendResult,
+  BriefingSettings,
+  BriefingSettingsUpdate,
   ClaudeUsage,
   McpConnection,
   McpConnectionDraft,
@@ -239,6 +242,25 @@ export function createConnector(overrides: Partial<ConnectorConfig> = {}) {
       request<McpConnectionList>({ path: "/connections", ...options }),
     listConnectionPresets: (options: Pick<RequestOptions, "signal"> = {}) =>
       request<McpConnectionPresetList>({ path: "/connections/presets", ...options }),
+    briefingSettings: (options: Pick<RequestOptions, "signal"> = {}) =>
+      request<BriefingSettings>({ path: "/briefing/settings", ...options }),
+    updateBriefingSettings: (
+      update: BriefingSettingsUpdate,
+      options: Pick<RequestOptions, "signal"> = {},
+    ) =>
+      request<BriefingSettings>({
+        method: "PUT",
+        path: "/briefing/settings",
+        body: update,
+        ...options,
+      }),
+    sendBriefingNow: (options: Pick<RequestOptions, "signal"> = {}) =>
+      request<BriefingSendResult>({
+        method: "POST",
+        path: "/briefing/send",
+        timeoutMs: AGENT_TIMEOUT_MS,
+        ...options,
+      }),
     claudeUsage: (options: Pick<RequestOptions, "signal"> = {}) =>
       request<ClaudeUsage>({ path: "/usage/claude", ...options }),
     setClaudeBalance: (
@@ -315,6 +337,9 @@ export type { StreamClient, StreamHandle, StreamHandlers } from "./stream";
 export type {
   Acknowledgement,
   AgentReply,
+  BriefingSendResult,
+  BriefingSettings,
+  BriefingSettingsUpdate,
   ClaudeUsage,
   McpConnection,
   McpConnectionDraft,
