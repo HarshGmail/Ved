@@ -6,7 +6,7 @@ import styles from "./talk-mode.module.css";
 import { type EmblemState, VedEmblem } from "./ved-emblem";
 import { type TalkPhase, type TalkState, type TalkTurnHandlers, createTalkSession, INITIAL_TALK_STATE, type TalkSession } from "./talk-session";
 import { toSpeakableText } from "./speech-text";
-import { SpeakerIcon, SpeakerMutedIcon } from "./icons";
+import { MicIcon, MicOffIcon, SpeakerIcon, SpeakerMutedIcon } from "./icons";
 import { updateVoiceSettings, useVoiceSettings } from "./voice-settings";
 
 interface TalkOverlayProps {
@@ -20,6 +20,7 @@ const LEVEL_SMOOTHING = 0.35;
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const CLOSE_KEY = "Escape";
 const MUTE_LABEL = "Mute Ved's voice";
+const MIC_OFF_LABEL = "Turn off the mic";
 
 const PHASE_LABELS: Record<TalkPhase, string> = {
   listening: "Listening…",
@@ -128,6 +129,17 @@ export function TalkOverlay({ ask, isBusy, onClose }: TalkOverlayProps) {
         onClick={toggleMute}
       >
         {muted ? <SpeakerMutedIcon className={styles.muteIcon} /> : <SpeakerIcon className={styles.muteIcon} />}
+      </button>
+
+      <button
+        type="button"
+        className={`${styles.mute} ${styles.mic}`}
+        aria-label={MIC_OFF_LABEL}
+        aria-pressed={talk.micOff}
+        title={MIC_OFF_LABEL}
+        onClick={() => sessionRef.current?.setMicOff(!talk.micOff)}
+      >
+        {talk.micOff ? <MicOffIcon className={styles.muteIcon} /> : <MicIcon className={styles.muteIcon} />}
       </button>
 
       <div className={styles.stage}>

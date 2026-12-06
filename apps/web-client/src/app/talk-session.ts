@@ -13,6 +13,7 @@ export interface TalkState {
   reply: string;
   notice: string | null;
   audioHeld: boolean;
+  micOff: boolean;
 }
 
 export interface TalkTurnHandlers {
@@ -32,6 +33,7 @@ export interface TalkSession {
   end: () => void;
   hearAgain: () => void;
   muteChanged: () => void;
+  setMicOff: (off: boolean) => void;
   readLevel: () => number;
 }
 
@@ -48,6 +50,7 @@ export const INITIAL_TALK_STATE: TalkState = {
   reply: "",
   notice: null,
   audioHeld: false,
+  micOff: false,
 };
 
 const MAX_EMPTY_LISTENS = 2;
@@ -56,6 +59,7 @@ const SILENT_LISTEN_COPY = "Tap to talk";
 const TRANSCRIPTION_FAILED_COPY = "Ved couldn't make out that. Try again.";
 const REPLY_FAILED_COPY = "Ved couldn't answer that. Try again.";
 const CONFIRM_ON_SCREEN_COPY = "Confirm on screen, then tap End";
+const MIC_OFF_COPY = "Mic is off. Ved won't listen until you turn it on.";
 const RESOLVED: Promise<void> = Promise.resolve();
 
 function delay(ms: number): Promise<void> {
@@ -72,6 +76,7 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
   let loopId = 0;
   let micLevel = 0;
   let emptyListens = 0;
+  let micOff = false;
   let listening: { cancel: () => void } | null = null;
   let turn: Turn | null = null;
   let settled: Promise<void> = RESOLVED;
@@ -103,6 +108,10 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
     running = false;
     loopId += 1;
     deps.emit({ phase: "paused", notice });
+  }
+
+  function showMicOff(): void {
+    deps.emit({ phase: "paused", notice: MIC_OFF_COPY });
   }
 
   function countEmptyListen(): boolean {
@@ -171,6 +180,7 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
         }
       } finally {
         endTurn(current);
+        if (micOff && running && turn === null) showMicOff();
       }
     })();
   }
@@ -179,6 +189,10 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
     while (isCurrent(id)) {
       await settled;
       if (!isCurrent(id)) return;
+      if (micOff) {
+        showMicOff();
+        return;
+      }
       deps.emit({ phase: "listening" });
 
       let utterance: Utterance;
@@ -219,14 +233,37 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
     void listenLoop(loopId);
   }
 
+  function setMicOff(off: boolean): void {
+    if (off === micOff) return;
+    micOff = off;
+    deps.emit({ micOff: off });
+    if (!running) {
+      if (!off) begin();
+      return;
+    }
+    loopId += 1;
+    listening?.cancel();
+    if (off) {
+      if (turn === null) showMicOff();
+      return;
+    }
+    emptyListens = 0;
+    deps.emit({ notice: null });
+    void listenLoop(loopId);
+  }
+
   return {
     start: begin,
     interrupt() {
       if (!running) {
-        begin();
+        if (micOff) setMicOff(false);
+        else begin();
         return;
       }
-      if (turn === null) return;
+      if (turn === null) {
+        if (micOff) setMicOff(false);
+        return;
+      }
       const interrupted = turn;
       interrupted.stream.cancel();
       player.stop();
@@ -235,6 +272,7 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
     hearAgain() {
       void player.resumeHeld();
     },
+    setMicOff,
     muteChanged() {
       if (!readVoiceSettings().muted || turn === null) return;
       player.stop();
