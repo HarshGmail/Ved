@@ -157,6 +157,28 @@ async def complete(user_id: str, reminder_id: str, ctx: Context) -> ReminderReco
             raise ToolError(str(error)) from error
 
 
+@mcp.tool(name="reminders.delete")
+async def delete(user_id: str, reminder_id: str, ctx: Context) -> ReminderRecord:
+    """Delete a reminder for good. The person must confirm before it runs.
+
+    Args:
+        reminder_id: The id returned by reminders.create or reminders.list.
+    """
+    parsed_id = parse_reminder_id(reminder_id)
+
+    context: ServerContext = ctx.request_context.lifespan_context
+    async with context.session_factory() as session:
+        try:
+            return await storage.delete_reminder(
+                session, parse_user_id(user_id), parsed_id
+            )
+        except (
+            storage.ReminderNotFoundError,
+            storage.BirthdayReminderError,
+        ) as error:
+            raise ToolError(str(error)) from error
+
+
 def main() -> None:
     mcp.run()
 

@@ -20,6 +20,7 @@ REVISION_BEFORE_USERS = "0c5bb64b7977"
 REVISION_BEFORE_FAMILY_NOTES = "b41e7c9d2a6f"
 REVISION_BEFORE_PRIVATE_NOTES = "d7a3f0b8c215"
 REVISION_BEFORE_BRIEFING = "e5b8c2a97d41"
+REVISION_BEFORE_PENDING_ACTIONS = "f2c9a4d81b65"
 OWNED_TABLES = (
     "people",
     "reminders",
@@ -193,6 +194,20 @@ async def test_briefing_tables_are_added_and_removed_by_their_own_revision(engin
     assert (
         await scalar(engine, "SELECT to_regclass('private_notes')") == "private_notes"
     )
+
+    alembic("upgrade", "head")
+    alembic("check")
+
+
+async def test_pending_actions_are_added_and_removed_by_their_own_revision(engine):
+    alembic("upgrade", "head")
+    table = await scalar(engine, "SELECT to_regclass('pending_actions')")
+    assert table == "pending_actions"
+
+    alembic("downgrade", REVISION_BEFORE_PENDING_ACTIONS)
+    assert await scalar(engine, "SELECT to_regclass('pending_actions')") is None
+    kept = await scalar(engine, "SELECT to_regclass('private_notes')")
+    assert kept == "private_notes"
 
     alembic("upgrade", "head")
     alembic("check")

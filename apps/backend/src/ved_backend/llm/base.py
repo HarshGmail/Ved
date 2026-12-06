@@ -12,6 +12,7 @@ class ToolSpec(BaseModel):
     name: str
     description: str
     input_schema: dict[str, Any]
+    needs_confirmation: bool = False
 
 
 class ToolCall(BaseModel):

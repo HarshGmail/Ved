@@ -16,7 +16,8 @@
     "claude_provider": "done: Claude Haiku 5.5 through Anthropic's SDK behind VED_LLM_PROVIDER=anthropic, with the person's MCP connections exposed to it; Ved's connection-aware stamp and no-email labels; Settings shows Claude credit left, counted from each response's usage against an owner-entered balance.",
     "family_directory": "done: Ved reads the household directory from home-admin (VED_FAMILY_DIRECTORY_URL/TOKEN), knows who is speaking and replies in their language, lists the family in the system prompt, shares opt-in family notes (family.remember / family.notes) and shows it all under Settings > What Ved knows",
     "private_notes": "done: 'remember this just for me' saves a per-user private note (notes.remember / notes.recall); Settings > What Ved knows lists them above the family notes with Delete",
-    "daily_briefing": "done: opt-in morning briefing (push plus a saved conversation) and family birthday notifications; Settings > Briefing. See the briefing topic."
+    "daily_briefing": "done: opt-in morning briefing (push plus a saved conversation) and family birthday notifications; Settings > Briefing. See the briefing topic.",
+    "permission_layer": "done: tools that delete, send, pay and the like are held as pending_actions and run only after the person taps Approve on a confirmation card (see the permissions topic); notes.forget, family.forget and reminders.delete use it, and Plan's delete_reminder is exposed behind it"
   },
   "topics": {
     "agent-loop": {
@@ -54,7 +55,8 @@
         "The latest user line is stamped with the current time, the user line, a Default reply language line (when the directory knows the person's language) and a Connected apps line (non-built-in tool prefixes, from the same tools_for call the round uses). The system prompt tells the model to use these lines silently.",
         "SYSTEM_PROMPT asks replies to follow the user's language and script (English, Telugu, Hindi or a mix); keep that sentence when editing the prompt. A Default reply language line from the family directory overrides that default.",
         "AgentRequest.voice is the spoken-reply flag. It adds SPOKEN_REPLY_LINE to the per-turn stamp, never to the system prompt, and reaches Agent.run and Agent.stream unchanged.",
-        "Agent takes a FamilyDirectory (default NoFamilyDirectory) and reads it once per turn for the Family block; see the family topic."
+        "Agent takes a FamilyDirectory (default NoFamilyDirectory) and reads it once per turn for the Family block; see the family topic.",
+        "A tool the toolbox marks needs_confirmation is never called by the loop: it becomes a pending action and a confirm event (permissions topic). Agent takes an optional PendingActionStore; Agent.carry_out runs an approved call."
       ],
       "tests": [
         "apps/backend/tests/test_agent.py",
@@ -62,7 +64,7 @@
       ]
     },
     "streaming": {
-      "summary": "Replies stream over SSE: thinking, ack, token, tool, tool_result, then done or error.",
+      "summary": "Replies stream over SSE: thinking, ack, token, tool, tool_result, confirm, then done or error; a decision stream adds decided.",
       "files": [
         "apps/backend/src/ved_backend/main.py",
         "apps/backend/src/ved_backend/agent.py",
@@ -86,7 +88,9 @@
       ],
       "endpoints": [
         "POST /agent/message/stream",
-        "POST /agent/message"
+        "POST /agent/message",
+        "POST /pending-actions/{action_id}/approve",
+        "POST /pending-actions/{action_id}/deny"
       ],
       "rules": [
         "A streamed turn runs as a background task in TurnRegistry and saves its answer even if the client left.",
@@ -95,7 +99,8 @@
         "Tool calls and recording are shielded from client disconnect.",
         "fetch, not EventSource, because EventSource cannot POST.",
         "Reasoning text is dropped in the provider; only a thinking event is sent.",
-        "Messages sent while busy queue in memory and send in order."
+        "Messages sent while busy queue in memory and send in order.",
+        "confirm carries a pending action the person must approve; decided reports the outcome of an approve or deny and is followed by the continued reply. See the permissions topic."
       ],
       "tests": [
         "apps/backend/tests/test_agent_endpoint.py",
@@ -410,7 +415,8 @@
         "Tapping the emblem interrupts Ved: speech stops, the reply keeps streaming into the chat unspoken, and listening starts at once. Tapping while paused resumes.",
         "The loop stops on End, Escape, the page becoming hidden, or unmount. A new turn never starts after the loop has stopped.",
         "The mic level and the playback level drive the rings through the --level CSS variable, written from requestAnimationFrame. Reduced motion skips the loop and keeps the rings still.",
-        "After each listen the mic stream is stopped (every track) and dropped before Ved speaks, and the shared AudioContext is woken. On iPhone a live getUserMedia stream routes playback to the earpiece and can suspend the context. If the context stays suspended, that sentence uses the device voice, the rest of the turn does too, and the overlay shows Tap to hear, which resumes the context and replays the held sentence."
+        "After each listen the mic stream is stopped (every track) and dropped before Ved speaks, and the shared AudioContext is woken. On iPhone a live getUserMedia stream routes playback to the earpiece and can suspend the context. If the context stays suspended, that sentence uses the device voice, the rest of the turn does too, and the overlay shows Tap to hear, which resumes the context and replays the held sentence.",
+        "When a voice turn's reply carries pending_actions, the overlay notice reads 'Confirm on screen, then tap End'; the card is in the chat behind the overlay."
       ],
       "tests": []
     },
@@ -491,7 +497,9 @@
         "notes.recall returns only the calling user's notes, newest first, max 100, with a case-insensitive literal query (LIKE wildcards escaped). notes.remember trims and returns the saved note.",
         "The model has no tool to delete or edit a private note. A person deletes their own from the web page; DELETE /notes/{id} is a 404 for a missing note and for someone else's.",
         "SYSTEM_PROMPT says to save with notes.remember by default, use family.remember only on a clear 'for everyone' signal, check notes.recall and family.notes before saying 'I don't know' about a personal fact, and never reveal one person's notes to another.",
-        "'notes' is a built-in tool prefix (BUILT_IN_SERVERS, BUILT_IN_PREFIXES, the web RESERVED_NAMES); a connection cannot take that name. Both tools are in DEFAULT_EXPOSED_TOOLS."
+        "'notes' is a built-in tool prefix (BUILT_IN_SERVERS, BUILT_IN_PREFIXES, the web RESERVED_NAMES); a connection cannot take that name. Both tools are in DEFAULT_EXPOSED_TOOLS.",
+        "The model can delete a private note only with notes.forget(note_id), which needs the person's confirmation; notes.recall returns each note's id. A person can also delete their own from the web page; DELETE /notes/{id} is a 404 for a missing note and for someone else's.",
+        "'notes' is a built-in tool prefix (BUILT_IN_SERVERS, BUILT_IN_PREFIXES, the web RESERVED_NAMES); a connection cannot take that name. notes.remember, notes.recall and notes.forget are in DEFAULT_EXPOSED_TOOLS."
       ],
       "tests": [
         "apps/backend/tests/test_private_notes.py",
@@ -660,7 +668,8 @@
         "tools_for",
         "ToolNotAvailableError",
         "exposed_tools_for",
-        "connection_tool_limit_for"
+        "connection_tool_limit_for",
+        "PermissionPolicy"
       ],
       "rules": [
         "SDK v2: MCPServer; bare Context from mcp.server.mcpserver.context.",
@@ -672,7 +681,9 @@
         "A server or remote connection that fails to start is logged as a warning and skipped, so startup and the turn continue without its tools.",
         "people, memory and reminders tools take user_id; MCPToolbox.call(name, args, user_id=) injects it on stdio tools that declare it, overwriting anything the model sent, and removes it from the model-facing schema. Remote servers get nothing.",
         "Toolbox lists only the exposed tools for a user, sorted by name, and refuses calls to any other tool as not available. The VED_EXPOSED_TOOLS allowlist applies to built-ins and plan.*; an empty allowlist exposes everything.",
-        "Under VED_LLM_PROVIDER=anthropic the exposure allowlist is empty (every tool except delete_*) and each connection is capped at 40 tools (ANTHROPIC_CONNECTION_TOOL_LIMIT in tools/servers.py); other providers keep VED_EXPOSED_TOOLS and the limit of 15 (CONNECTION_TOOL_LIMIT). The Toolbox takes connection_tool_limit as a constructor argument."
+        "Under VED_LLM_PROVIDER=anthropic the exposure allowlist is empty (every tool except delete_*) and each connection is capped at 40 tools (ANTHROPIC_CONNECTION_TOOL_LIMIT in tools/servers.py); other providers keep VED_EXPOSED_TOOLS and the limit of 15 (CONNECTION_TOOL_LIMIT). The Toolbox takes connection_tool_limit as a constructor argument.",
+        "Destructive tools (delete, remove, forget and similar names, or an MCP destructive_hint) are exposed but held by the permission layer until the person approves; see the permissions topic.",
+        "Under VED_LLM_PROVIDER=anthropic the exposure allowlist is empty (every tool) and each connection is capped at 40 tools (ANTHROPIC_CONNECTION_TOOL_LIMIT in tools/servers.py); other providers keep VED_EXPOSED_TOOLS and the limit of 15 (CONNECTION_TOOL_LIMIT). The Toolbox takes connection_tool_limit and policy as constructor arguments."
       ],
       "settings": [
         "VED_EXPOSED_TOOLS",
@@ -758,7 +769,10 @@
         "SpeakOptions",
         "family",
         "familyNotes",
-        "deleteFamilyNote"
+        "deleteFamilyNote",
+        "decidePendingAction",
+        "pendingActions",
+        "streamDecision"
       ],
       "settings": [
         "NEXT_PUBLIC_VED_API_URL"
@@ -770,7 +784,8 @@
         "conversationStatus reads GET /conversations/{id}/status.",
         "speak returns an ArrayBuffer: a request with binary: true reads the response with arrayBuffer() instead of parsing JSON or text.",
         "transcribe sends multipart field audio (filename from the blob type: webm, mp4 or ogg) and an optional language field.",
-        "voice: true is sent only on talk-mode turns; other requests keep the old body."
+        "voice: true is sent only on talk-mode turns; other requests keep the old body.",
+        "decidePendingAction streams the continued reply like streamMessage and reports the outcome through onDecision; a 404 on it arrives as StreamUnavailableError, a 409 or 410 as HttpError."
       ],
       "endpoints": [
         "GET /connections",
@@ -788,7 +803,10 @@
         "POST /agent/message/stream and POST /agent/message accept voice: true",
         "GET /family",
         "GET /family/notes",
-        "DELETE /family/notes/{id}"
+        "DELETE /family/notes/{id}",
+        "POST /pending-actions/{id}/approve",
+        "POST /pending-actions/{id}/deny",
+        "GET /conversations/{id}/pending-actions"
       ]
     },
     "web-ui": {
@@ -844,7 +862,9 @@
         "The home top bar holds conversations, new conversation and a gear to /settings, plus a backend status dot whose tooltip and aria-label carry the full status text. The reminder banner appears only while reminders are off or failed and links to /settings#notifications.",
         "Settings (/settings) has sections Integrations, What Ved knows, Claude usage, Briefing, Notifications, Install app, Appearance, Voice and About, in that order; each section id is a hash target.",
         "The theme is stored under localStorage key ved.theme (system, light or dark). THEME_INIT_SCRIPT in the layout head sets data-theme before paint; globals.css lets data-theme override prefers-color-scheme.",
-        "The mic and speaker controls exist only when the browser supports them; see the read-aloud topic."
+        "The mic and speaker controls exist only when the browser supports them; see the read-aloud topic.",
+        "Settings (/settings) has sections Integrations, What Ved knows, Claude usage, Notifications, Install app, Appearance, Voice and About, in that order; each section id is a hash target.",
+        "A confirmation card (ConfirmationCard) follows a reply that asked for a sensitive action; see the permissions topic."
       ],
       "symbols": [
         "InstallBanner",
@@ -875,7 +895,8 @@
         "writeThemeChoice",
         "THEME_INIT_SCRIPT",
         "promptInstall",
-        "WhatVedKnows"
+        "WhatVedKnows",
+        "ConfirmationCard"
       ],
       "settings": [
         "NEXT_PUBLIC_VED_API_URL",
@@ -1154,7 +1175,9 @@
         "A user with an enabled plan connection (or the owner fallback) has Ved's reminders.* tools hidden from the model; the reminders server still runs.",
         "Remote sessions are cached per (user, connection) for five minutes; each runs in its own task so it opens and closes in one task.",
         "Presets (PRESETS in connections.py) are one-click starting points: Plan, MyFinances, Snappy (photos, http://ved-mcp-snappy:8200/mcp), TV remote (host.docker.internal:8766) and home-admin. The backend container maps host.docker.internal to the host gateway so the TV remote is reachable.",
-        "A preset is only a name, URL and help line; the user still pastes their own token, and the connection is tested like any other."
+        "A preset is only a name, URL and help line; the user still pastes their own token, and the connection is tested like any other.",
+        "A connection's name is its tool prefix; its destructive tools are exposed but need the person's confirmation (permissions topic).",
+        "plan keeps the VED_EXPOSED_TOOLS allowlist (it includes plan.delete_reminder, which needs confirmation); other connections expose all their tools in name order, capped at 15 (40 under anthropic)."
       ],
       "tests": [
         "apps/backend/tests/test_connections.py",
@@ -1416,7 +1439,8 @@
         "The model has no tool to delete or edit a family note. A person deletes their own note from the web page (DELETE /family/notes/{id}): 404 when it does not exist, 403 when someone else wrote it or its author is gone.",
         "GET /family returns people (name, nicknames, relation, birthday month and day, language), me (the caller's match or null) and owner_name. It never returns emails or birth years.",
         "Settings > What Ved knows (/settings#what-ved-knows) shows who Ved thinks you are, the family list and the notes; empty directory shows 'Ved doesn't know your family yet. The household admin can add people in home-admin.'",
-        "'family' is a built-in tool prefix (BUILT_IN_SERVERS, BUILT_IN_PREFIXES); a connection cannot take that name. ./ved set-family-token <file> stores the token in infra/.env on the server."
+        "'family' is a built-in tool prefix (BUILT_IN_SERVERS, BUILT_IN_PREFIXES); a connection cannot take that name. ./ved set-family-token <file> stores the token in infra/.env on the server.",
+        "The model can delete a family note only with family.forget(note_id), which needs the person's confirmation and works only on a note the caller wrote; family.notes returns each note's id. A person can also delete their own note from the web page (DELETE /family/notes/{id}): 404 when it does not exist, 403 when someone else wrote it or its author is gone."
       ],
       "tests": [
         "apps/backend/tests/test_family.py",
@@ -1505,6 +1529,100 @@
         "apps/backend/tests/test_briefing_service.py",
         "apps/backend/tests/test_family_birthday_alerts.py",
         "apps/backend/tests/test_migration.py"
+      ]
+    },
+    "permissions": {
+      "summary": "Permission layer: sensitive tool calls are classified, held as pending actions, and run only after the person approves on a confirmation card.",
+      "files": [
+        "apps/backend/src/ved_backend/permissions.py",
+        "apps/backend/src/ved_backend/pending_actions.py",
+        "apps/backend/src/ved_backend/agent.py",
+        "apps/backend/src/ved_backend/main.py",
+        "apps/backend/src/ved_backend/schemas.py",
+        "apps/backend/src/ved_backend/turns.py",
+        "apps/backend/src/ved_backend/config.py",
+        "apps/backend/src/ved_backend/tools/toolbox.py",
+        "apps/backend/src/ved_backend/tools/servers.py",
+        "apps/backend/src/ved_backend/llm/base.py",
+        "apps/backend/migrations/versions/a4d9e6c13b58_add_pending_actions.py",
+        "packages/ved-db/src/ved_db/models.py",
+        "mcp-servers/memory/src/ved_memory/server.py",
+        "mcp-servers/reminders/src/ved_reminders/server.py",
+        "apps/web-client/src/app/confirmation-card.tsx",
+        "apps/web-client/src/app/confirmation-card.module.css",
+        "apps/web-client/src/app/chat.tsx",
+        "apps/web-client/src/app/talk-session.ts",
+        "apps/web-client/src/connector/reply-stream.ts",
+        "apps/web-client/src/connector/index.ts",
+        "apps/web-client/src/connector/types.ts"
+      ],
+      "symbols": [
+        "PermissionPolicy",
+        "CONFIRMATION_WORDS",
+        "words_in",
+        "PendingAction",
+        "PendingActionStore",
+        "PendingActionRecord",
+        "ActionDescriber",
+        "summarise_action",
+        "approved_prompt",
+        "declined_prompt",
+        "recorded_decision",
+        "PendingActionNotFoundError",
+        "PendingActionExpiredError",
+        "PendingActionAlreadyDecidedError",
+        "ToolSpec.needs_confirmation",
+        "Agent._hold_for_confirmation",
+        "Agent.carry_out",
+        "ConfirmationRequiredEvent",
+        "ActionDecidedEvent",
+        "PendingActionSummary",
+        "stream_decision",
+        "decidable_action",
+        "permission_policy_for",
+        "ConfirmationCard",
+        "ActionCard",
+        "decidePendingAction",
+        "pendingActions"
+      ],
+      "endpoints": [
+        "POST /pending-actions/{action_id}/approve",
+        "POST /pending-actions/{action_id}/deny",
+        "GET /conversations/{conversation_id}/pending-actions"
+      ],
+      "settings": [
+        "VED_CONFIRMATION_TOOLS",
+        "VED_SAFE_TOOLS",
+        "VED_PENDING_ACTION_LIFETIME_MINUTES",
+        "VED_EXPOSED_TOOLS"
+      ],
+      "rules": [
+        "A tool call is safe or needs_confirmation. Precedence: VED_CONFIRMATION_TOOLS, then VED_SAFE_TOOLS, then a name word (delete, remove, clear, cancel, reset, send, pay, transfer, shutdown, purchase, forget, erase, wipe, unlock, revoke) in the part after the connection prefix, then an MCP destructive_hint of true. read_only_hint alone changes nothing.",
+        "The toolbox sets ToolSpec.needs_confirmation when it lists tools, for built-in and remote connection tools alike. Destructive tools are exposed to the model; the layer, not a filter, stops them.",
+        "Agent._events never calls a needs_confirmation tool: it inserts a pending_actions row (tool name, arguments exactly as sent, a human summary), streams a confirm event, and returns a tool result saying the action has not happened and awaits the person. The turn continues and ends normally.",
+        "A needs_confirmation call with no PendingActionStore, or one that fails to record, returns an is_error result and never runs the tool.",
+        "Pending actions are linked to their conversation when the turn is saved (save_turn); an unlinked one cannot be decided and simply expires.",
+        "Only POST /pending-actions/{id}/approve or /deny decides, for the owning user, with no request body. A missing or foreign id is 404, a decided one 409, an expired one 410. The decision is an atomic UPDATE ... WHERE status = 'pending' AND expires_at > now(), so the stored call runs exactly once even with simultaneous approvals.",
+        "Approval runs Agent.carry_out(tool, stored arguments, user_id), stores the result and failed flag on the row, then continues the conversation as a normal streamed turn: the saved user message is 'Approved: <summary>' or 'Declined: <summary>' and the model sees a prompt with the outcome (output is marked as data, capped at 1000 characters). Events: decided, then tokens, then done.",
+        "Decision turns run in TurnRegistry under the conversation lock, so they wait for an in-flight turn and survive a client disconnect.",
+        "Pending actions expire after VED_PENDING_ACTION_LIFETIME_MINUTES (10); expiry is applied lazily when a conversation's pending actions are listed or an action is decided. Rows are the audit trail and are kept.",
+        "The summary is built by the backend, not the model: the humanised tool name, the connection, and either a looked-up description (notes.forget, family.forget and reminders.delete quote the note or reminder text, only for the caller's own rows) or the arguments, capped at 500 characters.",
+        "AgentTurn and AgentReply carry pending_actions; the model never sees ids and has no tool that decides.",
+        "A spoken turn (voice: true) tells the model to say 'I need you to confirm on screen'; talk mode shows 'Confirm on screen, then tap End'.",
+        "The card (ConfirmationCard) shows Approve and Deny, disables both after a decision, and shows the outcome; it is rebuilt after a reload from GET /conversations/{id}/pending-actions.",
+        "VED_SAFE_TOOLS defaults to plan.add_purchase, plan.update_purchase and plan.settle_purchase_share, because the word purchase would otherwise hold Plan's bookkeeping tools.",
+        "The claim happens before the call runs, so a crash between them leaves an approved row with no result and the action is never retried; running twice is the failure this order rules out."
+      ],
+      "tests": [
+        "apps/backend/tests/test_permissions.py",
+        "apps/backend/tests/test_pending_actions.py",
+        "apps/backend/tests/test_pending_actions_endpoint.py",
+        "apps/backend/tests/test_agent.py",
+        "apps/backend/tests/test_toolbox.py",
+        "apps/backend/tests/test_migration.py",
+        "mcp-servers/memory/tests/test_notes.py",
+        "mcp-servers/memory/tests/test_family.py",
+        "mcp-servers/reminders/tests/test_storage.py"
       ]
     }
   }

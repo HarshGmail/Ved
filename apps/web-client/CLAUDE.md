@@ -33,6 +33,13 @@ Next.js 16 App Router + TypeScript PWA. Look topics up in
   alerts switch and "Send me one now". It reads and saves through
   `connector.briefingSettings`, `connector.updateBriefingSettings` and
   `connector.sendBriefingNow`; a failed save reverts the control.
+- **Sensitive actions show a confirmation card** (`confirmation-card.tsx`) in
+  the chat after the reply that asked for them, built from `reply.pending_actions`
+  and, after a reload, from `connector.pendingActions(conversationId)`. Approve
+  and Deny call `connector.decidePendingAction`, which streams the continued
+  reply (events `decided`, tokens, `done`) like a normal turn. A 404, 409 or 410
+  closes the card; the card shows the backend's summary of the stored call, never
+  text the model wrote for it. In talk mode the notice asks the person to confirm on screen.
 - **Assistant replies render as markdown** through `markdown-reply.tsx`. Raw
   HTML is never rendered; links open with `rel="noopener noreferrer"`.
 - **Every icon is generated from `assets/ved-mark.png`** by

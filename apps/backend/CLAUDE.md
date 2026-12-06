@@ -21,10 +21,18 @@ FastAPI, Python 3.13, managed by **uv** — `uv run` handles the venv; never
   `FamilyDirectory` is a Protocol; `HomeAdminFamilyDirectory` caches 5 minutes,
   serves the last good copy on any error and never logs the token or emails.
   Emails never reach a prompt or `speaker_label`. Family notes are the one
-  shared table; the model can write and read them but has no delete tool.
-  Private notes (`private_notes`) are per user: the model saves them by default and
-  has no delete tool; `GET /notes` and `DELETE /notes/{id}` are 404 for anyone
-  else's.
+  shared table; the model can write and read them, and `family.forget` deletes
+  only a note you wrote, after you confirm. Private notes (`private_notes`) are
+  per user: the model saves them by default and `notes.forget` deletes one after
+  you confirm; `GET /notes` and `DELETE /notes/{id}` are 404 for anyone else's.
+- **Sensitive tool calls never run on the model's say-so.** `PermissionPolicy`
+  (`permissions.py`) marks a tool `needs_confirmation` by name words, an MCP
+  `destructive_hint`, `VED_CONFIRMATION_TOOLS` or `VED_SAFE_TOOLS`; the toolbox
+  sets it on `ToolSpec`. `Agent._events` records a `pending_actions` row instead
+  of calling the tool and tells the model it is waiting. Only
+  `POST /pending-actions/{id}/approve` (the owner, over HTTP, no body) runs the
+  stored call, via an atomic pending to approved claim, so it runs once. No tool
+  can approve, and arguments are never taken from the request.
 - **One agent loop, `Agent._events`, serves both endpoints**, so their
   guarantees can't drift. Tool failures go back to the model as `is_error`
   results, never raised. `VED_AGENT_MAX_TOOL_ROUNDS` caps a looping model.

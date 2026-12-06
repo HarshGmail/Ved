@@ -2,7 +2,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterable, AsyncIterator
 from contextlib import aclosing, asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import (
@@ -55,16 +55,29 @@ from ved_backend.indexing import DocumentIndexer, MessageIndexer
 from ved_backend.llm import ANTHROPIC, build_embedder, build_provider
 from ved_backend.llm.base import LLMProvider, LLMRequestError, Message
 from ved_backend.memory import ConversationNotFoundError, ConversationStore
+from ved_backend.pending_actions import (
+    PendingActionAlreadyDecidedError,
+    PendingActionExpiredError,
+    PendingActionNotFoundError,
+    PendingActionRecord,
+    PendingActionStore,
+    approved_prompt,
+    declined_prompt,
+    recorded_decision,
+    summary_of,
+)
 from ved_backend.private_notes import PrivateNoteNotFoundError, PrivateNoteStore
 from ved_backend.push import Notification, PushNotConfiguredError, PushService
 from ved_backend.scheduler import ReminderScheduler
 from ved_backend.schemas import (
     AcknowledgementEvent,
+    ActionDecidedEvent,
     AgentReply,
     AgentRequest,
     AgentTurn,
     ClaudeBalanceUpdate,
     ClaudeUsage,
+    ConfirmationRequiredEvent,
     ConnectionCreate,
     ConnectionList,
     ConnectionPresetList,
@@ -84,6 +97,7 @@ from ved_backend.schemas import (
     FamilyPersonSummary,
     HealthStatus,
     MeResponse,
+    PendingActionList,
     PrivateNoteList,
     PrivateNoteSummary,
     PushStatus,
@@ -106,6 +120,7 @@ from ved_backend.tools.servers import (
     configured_servers,
     connection_tool_limit_for,
     exposed_tools_for,
+    permission_policy_for,
 )
 from ved_backend.tools.toolbox import PLAN, MCPToolbox, RemoteConnection
 from ved_backend.turns import TurnItem, TurnRegistry
@@ -141,6 +156,9 @@ logger = logging.getLogger(__name__)
 NO_TOOLS_MESSAGE = "No MCP servers are connected, so Ved cannot act yet."
 NOTE_NOT_FOUND_MESSAGE = "That family note does not exist."
 PRIVATE_NOTE_NOT_FOUND_MESSAGE = "That note does not exist."
+PENDING_ACTION_NOT_FOUND_MESSAGE = "That action does not exist."
+PENDING_ACTION_EXPIRED_MESSAGE = "That action expired; ask Ved again."
+DECISION_FAILED_MESSAGE = "Ved could not record that decision."
 NOT_NOTE_AUTHOR_MESSAGE = "Only the person who wrote a family note can delete it."
 NOT_OWNER_BALANCE_MESSAGE = "Only the owner can change the Claude balance."
 UNEXPECTED_STREAM_FAILURE = "Ved hit an unexpected error while answering."
@@ -153,6 +171,8 @@ STREAM_EVENT_NAMES: dict[type[BaseModel], str] = {
     AcknowledgementEvent: "ack",
     ToolStartedEvent: "tool",
     ToolFinishedEvent: "tool_result",
+    ConfirmationRequiredEvent: "confirm",
+    ActionDecidedEvent: "decided",
 }
 
 
@@ -177,6 +197,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         exposed_tools_for(settings),
         connections=connections.enabled_for,
         connection_tool_limit=connection_tool_limit_for(settings),
+        policy=permission_policy_for(settings),
     )
     await toolbox.connect()
     usage = UsageStore(session_factory, timezone=settings.timezone)
@@ -193,6 +214,11 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     application.state.family = family
     application.state.family_notes = FamilyNoteStore(session_factory)
     application.state.private_notes = PrivateNoteStore(session_factory)
+    pending_actions = PendingActionStore(
+        session_factory,
+        lifetime=timedelta(minutes=settings.pending_action_lifetime_minutes),
+    )
+    application.state.pending_actions = pending_actions
     application.state.conversations = ConversationStore(
         session_factory, history_limit=settings.conversation_history_limit
     )
@@ -247,6 +273,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         max_tool_rounds=settings.agent_max_tool_rounds,
         timezone=settings.timezone,
         family=family,
+        pending_actions=pending_actions,
     )
     logger.info(
         "Agent ready on %s with %d built-in tools", provider.model, len(toolbox.tools)
@@ -400,6 +427,11 @@ async def save_turn(
         model=turn.model,
         tool_calls=turn.tool_calls,
     )
+    if turn.pending_actions:
+        pending: PendingActionStore = app.state.pending_actions
+        await pending.attach(
+            user_id, [action.id for action in turn.pending_actions], conversation_id
+        )
     indexer: MessageIndexer | None = app.state.indexer
     if indexer is not None:
         indexer.trigger()
@@ -408,17 +440,22 @@ async def save_turn(
         model=turn.model,
         conversation_id=conversation_id,
         tool_calls=turn.tool_calls,
+        pending_actions=turn.pending_actions,
     )
 
 
 async def record_reply(
-    user_id: uuid.UUID, request: AgentRequest, turn: AgentTurn
+    user_id: uuid.UUID,
+    request: AgentRequest,
+    turn: AgentTurn,
+    recorded_prompt: str | None = None,
 ) -> AgentReply:
     store: ConversationStore = app.state.conversations
+    saved_prompt = recorded_prompt or request.prompt
     conversation_id = request.conversation_id or await store.start(
-        user_id, request.prompt
+        user_id, saved_prompt
     )
-    return await save_turn(user_id, conversation_id, request.prompt, turn)
+    return await save_turn(user_id, conversation_id, saved_prompt, turn)
 
 
 @app.post("/agent/message")
@@ -454,7 +491,10 @@ TurnGuard = Annotated[None, Depends(ensure_turn_can_run)]
 
 
 async def stream_turn(
-    user_id: uuid.UUID, speaker: Speaker, request: AgentRequest
+    user_id: uuid.UUID,
+    speaker: Speaker,
+    request: AgentRequest,
+    recorded_prompt: str | None = None,
 ) -> AsyncIterator[TurnItem]:
     agent: Agent = app.state.agent
     store: ConversationStore = app.state.conversations
@@ -476,7 +516,7 @@ async def stream_turn(
         ) as events:
             async for event in events:
                 if isinstance(event, AgentTurn):
-                    yield await record_reply(user_id, request, event)
+                    yield await record_reply(user_id, request, event, recorded_prompt)
                 else:
                     yield event
     except LLMRequestError as error:
@@ -509,6 +549,121 @@ async def agent_message_stream(
     )
     while (item := await items.get()) is not None:
         yield server_sent_event(item)
+
+
+async def stream_decision(
+    user_id: uuid.UUID,
+    speaker: Speaker,
+    action: PendingActionRecord,
+    approve: bool,
+) -> AsyncIterator[TurnItem]:
+    pending: PendingActionStore = app.state.pending_actions
+    agent: Agent = app.state.agent
+    try:
+        decided = await pending.decide(user_id, action.id, approve=approve)
+        if approve:
+            output, failed = await agent.carry_out(
+                decided.tool_name, decided.arguments, user_id
+            )
+            await pending.record_result(user_id, decided.id, output, failed=failed)
+            yield ActionDecidedEvent(
+                action_id=decided.id, status="approved", failed=failed
+            )
+            prompt = approved_prompt(decided, output, failed)
+        else:
+            yield ActionDecidedEvent(action_id=decided.id, status="denied")
+            prompt = declined_prompt(decided)
+    except PendingActionNotFoundError:
+        yield StreamErrorEvent(detail=PENDING_ACTION_NOT_FOUND_MESSAGE)
+        return
+    except PendingActionExpiredError:
+        yield StreamErrorEvent(detail=PENDING_ACTION_EXPIRED_MESSAGE)
+        return
+    except PendingActionAlreadyDecidedError as error:
+        yield StreamErrorEvent(detail=str(error))
+        return
+    except Exception:
+        logger.exception("Recording a decision failed")
+        yield StreamErrorEvent(detail=DECISION_FAILED_MESSAGE)
+        return
+
+    request = AgentRequest(prompt=prompt, conversation_id=decided.conversation_id)
+    async for item in stream_turn(
+        user_id, speaker, request, recorded_decision(decided, approve)
+    ):
+        yield item
+
+
+async def decidable_action(
+    action_id: uuid.UUID, user: CurrentUser
+) -> PendingActionRecord:
+    pending: PendingActionStore = app.state.pending_actions
+    try:
+        return await pending.check_decidable(user.id, action_id)
+    except PendingActionNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=PENDING_ACTION_NOT_FOUND_MESSAGE,
+        ) from error
+    except PendingActionExpiredError as error:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail=PENDING_ACTION_EXPIRED_MESSAGE
+        ) from error
+    except PendingActionAlreadyDecidedError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(error)
+        ) from error
+
+
+DecidableAction = Annotated[PendingActionRecord, Depends(decidable_action)]
+
+
+async def decision_events(
+    user: User, action: PendingActionRecord, approve: bool
+) -> AsyncIterable[ServerSentEvent]:
+    turns: TurnRegistry = app.state.turns
+    speaker = await identify_speaker(user)
+    if action.conversation_id is None:
+        return
+    items = turns.start(
+        user.id,
+        action.conversation_id,
+        lambda: stream_decision(user.id, speaker, action, approve),
+    )
+    while (item := await items.get()) is not None:
+        yield server_sent_event(item)
+
+
+@app.post("/pending-actions/{action_id}/approve", response_class=EventSourceResponse)
+async def approve_pending_action(
+    user: CurrentUser, action: DecidableAction
+) -> AsyncIterable[ServerSentEvent]:
+    async for event in decision_events(user, action, approve=True):
+        yield event
+
+
+@app.post("/pending-actions/{action_id}/deny", response_class=EventSourceResponse)
+async def deny_pending_action(
+    user: CurrentUser, action: DecidableAction
+) -> AsyncIterable[ServerSentEvent]:
+    async for event in decision_events(user, action, approve=False):
+        yield event
+
+
+@app.get("/conversations/{conversation_id}/pending-actions")
+async def list_pending_actions(
+    conversation_id: uuid.UUID, user: CurrentUser
+) -> PendingActionList:
+    conversations: ConversationStore = app.state.conversations
+    pending: PendingActionStore = app.state.pending_actions
+    try:
+        await conversations.require_owned(user.id, conversation_id)
+    except ConversationNotFoundError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(error)
+        ) from error
+    waiting = await pending.waiting_in(user.id, conversation_id)
+    return PendingActionList(actions=[summary_of(action) for action in waiting])
 
 
 @app.get("/push/status")

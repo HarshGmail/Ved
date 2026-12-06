@@ -19,6 +19,11 @@ import these models through `[tool.uv.sources]` (path, editable).
   delete; no row means the defaults) and `family_birthday_alerts` is owned per
   user and unique on `(user_id, family_person_id, year)`, which is what makes a
   birthday push once-a-year.
+- **`pending_actions` is owned per user** (`owner_column`, cascade) and links to a
+  conversation (nullable until the turn is saved, cascade on delete). It holds the
+  tool name, the arguments exactly as the model sent them, a human summary, a
+  `status` check (pending, approved, denied, expired), the stored `result`,
+  `expires_at` and `decided_at`.
 - **`family_notes` is the shared exception to per-user ownership.** Its
   `author_user_id` is nullable (`ON DELETE SET NULL`) and is not an owner
   column; every user may read every note.

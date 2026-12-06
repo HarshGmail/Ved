@@ -12,9 +12,11 @@ import pytest
 import uvicorn
 from mcp import StdioServerParameters
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 
 from ved_backend.config import Settings
 from ved_backend.connections import list_remote_tools, probe
+from ved_backend.permissions import PermissionPolicy
 from ved_backend.tools.servers import (
     configured_servers,
     connection_tool_limit_for,
@@ -133,21 +135,59 @@ def remote_only(*connections: RemoteConnection):
     return connections_for({USER_ID: list(connections)})
 
 
-async def test_remote_tools_are_prefixed_and_destructive_ones_hidden(fake_plan):
+async def test_remote_tools_are_prefixed_and_destructive_ones_need_confirmation(
+    fake_plan,
+):
     url, _ = fake_plan
     toolbox = MCPToolbox({}, connections=remote_only(plan_connection(url)))
 
     await toolbox.connect()
     try:
-        names = {tool.name for tool in await toolbox.tools_for(USER_ID)}
+        specs = {tool.name: tool for tool in await toolbox.tools_for(USER_ID)}
     finally:
         await toolbox.aclose()
 
-    assert names == {
+    assert set(specs) == {
         "plan.list_projects",
         "plan.create_reminder",
         "plan.echo_user",
+        "plan.delete_reminder",
     }
+    confirming = {name for name, tool in specs.items() if tool.needs_confirmation}
+    assert confirming == {"plan.delete_reminder"}
+
+
+async def test_a_destructive_annotation_makes_a_remote_tool_need_confirmation():
+    tv = MCPServer("fake-tv")
+    tv.tool(name="power_on")(lambda: "on")
+    tv.tool(name="wipe_settings", annotations=ToolAnnotations(destructive_hint=True))(
+        lambda: "wiped"
+    )
+    tv.tool(name="factory", annotations=ToolAnnotations(destructive_hint=True))(
+        lambda: "reset"
+    )
+    tv.tool(name="status", annotations=ToolAnnotations(read_only_hint=True))(
+        lambda: "ok"
+    )
+    tv.tool(name="screen_off", annotations=ToolAnnotations(destructive_hint=True))(
+        lambda: "off"
+    )
+    seen: list[str] = []
+    async with serving(tv, seen) as url:
+        policy = PermissionPolicy(always_safe=frozenset({"tv.screen_off"}))
+        toolbox = MCPToolbox(
+            {},
+            connections=remote_only(RemoteConnection("tv", url, FAKE_TOKEN)),
+            policy=policy,
+        )
+        await toolbox.connect()
+        try:
+            specs = {tool.name: tool for tool in await toolbox.tools_for(USER_ID)}
+        finally:
+            await toolbox.aclose()
+
+    confirming = {name for name, tool in specs.items() if tool.needs_confirmation}
+    assert confirming == {"tv.wipe_settings", "tv.factory"}
 
 
 async def test_remote_call_is_routed_with_the_auth_header(fake_plan):
@@ -175,7 +215,7 @@ async def test_unknown_remote_tool_is_not_available(fake_plan):
         await toolbox.tools_for(USER_ID)
         with pytest.raises(ToolNotAvailableError):
             await toolbox.call(
-                "plan.delete_reminder", {"reminder_id": "r1"}, user_id=USER_ID
+                "plan.missing_tool", {"reminder_id": "r1"}, user_id=USER_ID
             )
     finally:
         await toolbox.aclose()
@@ -269,7 +309,6 @@ async def test_other_connections_are_exposed_in_full_and_capped_by_name():
     assert len(names) == CONNECTION_TOOL_LIMIT
     assert names == sorted(names)
     assert all(name.startswith("crm.contacts.lookup_") for name in names)
-    assert "crm.delete_all" not in names
 
 
 async def test_a_connection_is_visible_only_to_its_owner(fake_plan):
@@ -355,7 +394,7 @@ async def test_probe_reports_the_exposed_tool_count(fake_plan):
     report = await probe(plan_connection(url))
 
     assert report.ok is True
-    assert report.tool_count == 3
+    assert report.tool_count == 4
     assert report.error is None
 
 
@@ -483,7 +522,7 @@ def test_exposed_tools_default_and_parse_from_a_comma_list():
 
     assert "memory.search" in defaults.exposed_tools
     assert "reminders.create" in defaults.exposed_tools
-    assert len(defaults.exposed_tools) == 18
+    assert len(defaults.exposed_tools) == 22
     assert parsed.exposed_tools == ["memory.search", "web.fetch"]
 
 
@@ -501,6 +540,48 @@ def ved_servers() -> MCPToolbox:
     )
     servers = configured_servers(settings)
     return MCPToolbox({name: servers[name] for name in (REMINDERS, "people", "memory")})
+
+
+@requires_database
+async def test_the_forget_and_delete_tools_are_exposed_and_need_confirmation(
+    session_factory,
+):
+    toolbox = ved_servers()
+    await toolbox.connect()
+    try:
+        specs = {tool.name: tool for tool in toolbox.tools}
+    finally:
+        await toolbox.aclose()
+
+    confirming = {name for name, tool in specs.items() if tool.needs_confirmation}
+    assert confirming == {
+        "notes.forget",
+        "family.forget",
+        "reminders.delete",
+        "people.forget",
+    }
+
+
+@requires_database
+async def test_the_default_allowlist_exposes_the_confirmed_tools(session_factory):
+    settings = Settings(
+        _env_file=None,
+        plan_mcp_token="",
+        database_url=os.environ["VED_TEST_DATABASE_URL"],
+    )
+    servers = configured_servers(settings)
+    toolbox = MCPToolbox(
+        {name: servers[name] for name in (REMINDERS, "people", "memory")},
+        exposed_tools_for(settings),
+    )
+    await toolbox.connect()
+    try:
+        names = {tool.name for tool in toolbox.tools}
+    finally:
+        await toolbox.aclose()
+
+    assert {"notes.forget", "family.forget", "reminders.delete"} <= names
+    assert "people.forget" not in names
 
 
 @requires_database
@@ -554,7 +635,7 @@ async def test_real_tool_calls_are_scoped_to_the_injected_user(
     assert "mine" in mine_reminders
 
 
-async def test_under_anthropic_every_tool_but_deletes_is_exposed_up_to_forty():
+async def test_under_anthropic_every_tool_is_exposed_up_to_forty():
     crm = build_fake_crm(44)
     seen: list[str] = []
     async with serving(crm, seen) as url:
@@ -572,7 +653,6 @@ async def test_under_anthropic_every_tool_but_deletes_is_exposed_up_to_forty():
 
     assert len(names) == 40
     assert all(name.startswith("crm.contacts.lookup_") for name in names)
-    assert "crm.delete_all" not in names
 
 
 def test_anthropic_settings_drop_the_allowlist_and_raise_the_limit():

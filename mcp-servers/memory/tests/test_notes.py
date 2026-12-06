@@ -140,11 +140,45 @@ async def test_the_default_limit_is_one_hundred():
     assert server.settings.private_notes_limit == 100
 
 
-async def test_both_tools_declare_user_id_and_there_is_no_delete_tool():
+async def test_every_tool_declares_user_id():
     tools = {tool.name: tool for tool in await server.mcp.list_tools()}
 
-    assert "user_id" in tools["notes.remember"].input_schema["properties"]
-    assert "user_id" in tools["notes.recall"].input_schema["properties"]
-    assert not [
-        name for name in tools if name.startswith("notes.") and "delete" in name
-    ]
+    for name in ("notes.remember", "notes.recall", "notes.forget"):
+        assert "user_id" in tools[name].input_schema["properties"]
+
+
+async def test_recalled_notes_carry_the_id_forget_needs(session, user, context):
+    saved = await server.remember_private_note(str(user.id), "Wifi is X", context)
+
+    result = await server.recall_private_notes(str(user.id), context)
+
+    assert result.notes[0].id == saved.id
+
+
+async def test_forgetting_deletes_only_the_owners_note(
+    session, user, other_user, context
+):
+    mine = await server.remember_private_note(str(user.id), "mine", context)
+    theirs = await server.remember_private_note(str(other_user.id), "theirs", context)
+
+    forgotten = await server.forget_private_note(str(user.id), mine.id, context)
+
+    assert forgotten.text == "mine"
+    assert await session.get(PrivateNote, uuid.UUID(mine.id)) is None
+    assert await session.get(PrivateNote, uuid.UUID(theirs.id)) is not None
+
+
+async def test_forgetting_someone_elses_note_is_refused(
+    session, user, other_user, context
+):
+    theirs = await server.remember_private_note(str(other_user.id), "theirs", context)
+
+    with pytest.raises(ToolError, match="No private note"):
+        await server.forget_private_note(str(user.id), theirs.id, context)
+
+    assert await session.get(PrivateNote, uuid.UUID(theirs.id)) is not None
+
+
+async def test_forgetting_needs_a_uuid_note_id(user, context):
+    with pytest.raises(ToolError, match="note_id must be a UUID"):
+        await server.forget_private_note(str(user.id), "nope", context)

@@ -127,12 +127,48 @@ async def test_the_default_limit_is_one_hundred():
     assert server.settings.family_notes_limit == 100
 
 
-async def test_both_tools_declare_user_id_and_there_is_no_delete_tool():
+async def test_every_tool_declares_user_id():
     tools = {tool.name: tool for tool in await server.mcp.list_tools()}
 
-    assert "user_id" in tools["family.remember"].input_schema["properties"]
-    assert "user_id" in tools["family.notes"].input_schema["properties"]
-    assert not [
-        name for name in tools if name.startswith("family.") and "delete" in name
-    ]
-    assert not [name for name in tools if name.startswith("delete_")]
+    for name in ("family.remember", "family.notes", "family.forget"):
+        assert "user_id" in tools[name].input_schema["properties"]
+
+
+async def test_read_notes_carry_the_id_forget_needs(session, user, context):
+    saved = await server.remember_family_note(str(user.id), "Wifi changed", context)
+
+    result = await server.read_family_notes(str(user.id), context)
+
+    assert result.notes[0].id == saved.id
+
+
+async def test_the_author_can_forget_their_note(session, user, context):
+    saved = await server.remember_family_note(str(user.id), "Wifi changed", context)
+
+    forgotten = await server.forget_family_note(str(user.id), saved.id, context)
+
+    assert forgotten.text == "Wifi changed"
+    assert await session.get(FamilyNote, uuid.UUID(saved.id)) is None
+
+
+async def test_someone_else_cannot_forget_the_note(session, user, other_user, context):
+    saved = await server.remember_family_note(str(user.id), "Wifi changed", context)
+
+    with pytest.raises(ToolError, match="No family note of yours"):
+        await server.forget_family_note(str(other_user.id), saved.id, context)
+
+    assert await session.get(FamilyNote, uuid.UUID(saved.id)) is not None
+
+
+async def test_an_authorless_note_cannot_be_forgotten(session, user, context):
+    orphan = FamilyNote(text="from a deleted user", author_user_id=None)
+    session.add(orphan)
+    await session.commit()
+
+    with pytest.raises(ToolError, match="No family note of yours"):
+        await server.forget_family_note(str(user.id), str(orphan.id), context)
+
+
+async def test_forgetting_needs_a_uuid_note_id(user, context):
+    with pytest.raises(ToolError, match="note_id must be a UUID"):
+        await server.forget_family_note(str(user.id), "nope", context)

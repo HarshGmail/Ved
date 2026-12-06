@@ -13,6 +13,15 @@ class ReminderNotFoundError(LookupError):
         self.reminder_id = reminder_id
 
 
+class BirthdayReminderError(ValueError):
+    def __init__(self, reminder_id: uuid.UUID) -> None:
+        super().__init__(
+            f"Reminder {reminder_id} is a birthday reminder; forget the person "
+            "to stop it"
+        )
+        self.reminder_id = reminder_id
+
+
 class ReminderRecord(BaseModel):
     id: str = Field(description="Stable identifier for this reminder")
     text: str = Field(description="What the user asked to be reminded about")
@@ -85,6 +94,19 @@ async def complete_reminder(
         await session.refresh(reminder)
 
     return ReminderRecord.from_row(reminder)
+
+
+async def delete_reminder(
+    session: AsyncSession, user_id: uuid.UUID, reminder_id: uuid.UUID
+) -> ReminderRecord:
+    reminder = await find_reminder(session, user_id, reminder_id)
+    if reminder.person_id is not None:
+        raise BirthdayReminderError(reminder_id)
+
+    record = ReminderRecord.from_row(reminder)
+    await session.delete(reminder)
+    await session.commit()
+    return record
 
 
 async def reschedule_reminder(

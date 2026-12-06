@@ -15,7 +15,6 @@ from ved_backend.tools.toolbox import (
     PLAN,
     REMOTE_OPEN_TIMEOUT_SECONDS,
     RemoteConnection,
-    is_destructive,
     list_remote_tools,
 )
 
@@ -158,8 +157,7 @@ async def probe(connection: RemoteConnection) -> ConnectionProbe:
         )
     except Exception as error:
         return ConnectionProbe(ok=False, tool_count=0, error=describe_failure(error))
-    exposed = [tool for tool in tools if not is_destructive(tool.name)]
-    return ConnectionProbe(ok=True, tool_count=len(exposed), error=None)
+    return ConnectionProbe(ok=True, tool_count=len(tools), error=None)
 
 
 class ConnectionStore:

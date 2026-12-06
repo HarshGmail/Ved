@@ -72,6 +72,13 @@ def parse_user_id(value: str) -> uuid.UUID:
         raise ToolError(f"user_id must be a UUID, got {value!r}") from error
 
 
+def parse_note_id(value: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(value)
+    except ValueError as error:
+        raise ToolError(f"note_id must be a UUID, got {value!r}") from error
+
+
 def parse_query(value: str) -> str:
     query = value.strip()
     if not query:
@@ -215,6 +222,29 @@ async def read_family_notes(
     return FamilyNotesResult(notes=entries)
 
 
+FAMILY_FORGET_DESCRIPTION = (
+    "Delete a family note this person wrote, by the id family.notes returned. "
+    "The person must confirm before it runs."
+)
+
+
+@mcp.tool(name="family.forget", description=FAMILY_FORGET_DESCRIPTION)
+async def forget_family_note(
+    user_id: str,
+    note_id: Annotated[str, Field(description="The id of the family note to delete")],
+    ctx: Context,
+) -> SavedFamilyNote:
+    author_id = parse_user_id(user_id)
+    parsed_id = parse_note_id(note_id)
+
+    context: ServerContext = ctx.request_context.lifespan_context
+    async with context.session_factory() as session:
+        try:
+            return await family.delete_note(session, author_id, parsed_id)
+        except family.NoteNotFoundError as error:
+            raise ToolError(str(error)) from error
+
+
 PRIVATE_REMEMBER_DESCRIPTION = (
     "Save a private note only this person can read, such as a password, a "
     "preference or a fact about them. The default whenever someone asks you to "
@@ -263,6 +293,29 @@ async def recall_private_notes(
             session, owner_id, query.strip(), limit=settings.private_notes_limit
         )
     return PrivateNotesResult(notes=entries)
+
+
+PRIVATE_FORGET_DESCRIPTION = (
+    "Delete one of this person's private notes, by the id notes.recall returned. "
+    "The person must confirm before it runs."
+)
+
+
+@mcp.tool(name="notes.forget", description=PRIVATE_FORGET_DESCRIPTION)
+async def forget_private_note(
+    user_id: str,
+    note_id: Annotated[str, Field(description="The id of the private note to delete")],
+    ctx: Context,
+) -> SavedPrivateNote:
+    owner_id = parse_user_id(user_id)
+    parsed_id = parse_note_id(note_id)
+
+    context: ServerContext = ctx.request_context.lifespan_context
+    async with context.session_factory() as session:
+        try:
+            return await notes.delete_note(session, owner_id, parsed_id)
+        except notes.NoteNotFoundError as error:
+            raise ToolError(str(error)) from error
 
 
 async def embed_query(context: ServerContext, query: str) -> list[float]:

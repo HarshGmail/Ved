@@ -28,20 +28,29 @@ DEFAULT_EXPOSED_TOOLS = [
     "documents.search",
     "family.remember",
     "family.notes",
+    "family.forget",
     "notes.remember",
     "notes.recall",
+    "notes.forget",
     "web.search",
     "web.fetch",
     "people.list",
     "people.remember",
     "reminders.create",
     "reminders.list",
+    "reminders.delete",
     "plan.create_reminder",
+    "plan.delete_reminder",
     "plan.my_due_reminders",
     "plan.list_my_tasks",
     "plan.search_tasks",
     "plan.add_checklist_items",
     "plan.create_task",
+]
+DEFAULT_SAFE_TOOLS = [
+    "plan.add_purchase",
+    "plan.update_purchase",
+    "plan.settle_purchase_share",
 ]
 
 
@@ -117,6 +126,9 @@ class Settings(BaseSettings):
     family_directory_token: str = ""
 
     exposed_tools: Annotated[list[str], NoDecode] = DEFAULT_EXPOSED_TOOLS
+    confirmation_tools: Annotated[list[str], NoDecode] = []
+    safe_tools: Annotated[list[str], NoDecode] = DEFAULT_SAFE_TOOLS
+    pending_action_lifetime_minutes: int = 10
 
     @property
     def plan_configured(self) -> bool:
@@ -127,7 +139,7 @@ class Settings(BaseSettings):
     def normalise_owner_email(cls, value: str) -> str:
         return value.strip().lower() or DEFAULT_OWNER_EMAIL
 
-    @field_validator("exposed_tools", mode="before")
+    @field_validator("exposed_tools", "confirmation_tools", "safe_tools", mode="before")
     @classmethod
     def split_exposed_tools(cls, value: object) -> object:
         if not isinstance(value, str):

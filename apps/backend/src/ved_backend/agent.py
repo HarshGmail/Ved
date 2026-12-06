@@ -4,6 +4,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import aclosing
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import anyio
@@ -29,10 +30,13 @@ from ved_backend.llm.base import (
     ToolSpec,
     UserMessage,
 )
+from ved_backend.pending_actions import PendingActionStore, summary_of
 from ved_backend.schemas import (
     AcknowledgementEvent,
     AgentEvent,
     AgentTurn,
+    ConfirmationRequiredEvent,
+    PendingActionSummary,
     ThinkingEvent,
     TokenEvent,
     ToolFinishedEvent,
@@ -81,6 +85,12 @@ all going to Vizag on the 5th". Say what you saved. Anyone may read family notes
 with family.notes. Before saying you do not know a personal fact, check
 notes.recall and family.notes.
 
+Some actions, such as deleting, sending or paying, run only after the person taps
+Approve on a confirmation card. When a tool result says it is waiting for
+confirmation, the action has not happened: say in one short sentence that you
+are waiting for their approval, and never call it again. When a message says the
+person approved or declined an action, report that outcome briefly.
+
 Examples:
 - "what do you remember about Ravi": call memory.search first.
 - "who am I": answer from the "You are talking with" line, or say you do not
@@ -100,6 +110,23 @@ CONNECTED_APPS_GUIDANCE = (
     "These are the user's connections (MCP servers); use their tools to fetch "
     "the user's data whenever asked."
 )
+AWAITING_CONFIRMATION_RESULT = (
+    "This action has NOT been done. It needs the person's confirmation, and a "
+    "confirmation card is now on their screen: {summary} Tell them in one short "
+    "sentence that you are waiting for their approval. Do not call this tool again."
+)
+SPOKEN_CONFIRMATION_RESULT = (
+    " This reply is spoken, so say exactly: I need you to confirm on screen."
+)
+CONFIRMATION_UNAVAILABLE_RESULT = (
+    "This action needs the person's confirmation, but confirmations are not "
+    "available, so it was not done."
+)
+CONFIRMATION_FAILED_RESULT = (
+    "This action needs the person's confirmation, but the request could not be "
+    "recorded, so it was not done."
+)
+APPROVED_CALL_ID = "approved"
 TOOL_LIMIT_MESSAGE = "I stopped after too many tool calls without reaching an answer."
 NO_REPLY_MESSAGE = "The model stream ended without a reply."
 SPOKEN_REPLY_LINE = (
@@ -157,7 +184,9 @@ class Agent:
         max_tool_rounds: int,
         timezone: str,
         family: FamilyDirectory | None = None,
+        pending_actions: PendingActionStore | None = None,
     ) -> None:
+        self._pending_actions = pending_actions
         self._family = family or NoFamilyDirectory()
         self._provider = provider
         self._toolbox = toolbox
@@ -256,6 +285,7 @@ class Agent:
         stamped = self._stamped(prompt, user_line, tools, spoken, reply_language)
         messages: list[Message] = [*history, UserMessage(text=stamped)]
         invocations: list[ToolInvocation] = []
+        confirmations: list[PendingActionSummary] = []
 
         for round_number in range(self._max_tool_rounds):
             reply: AssistantMessage | None = None
@@ -289,6 +319,7 @@ class Agent:
                     text=reply.text,
                     model=self._provider.model,
                     tool_calls=invocations,
+                    pending_actions=confirmations,
                 )
                 return
 
@@ -299,12 +330,31 @@ class Agent:
                 )
 
             calls = reply.tool_calls
-            for call in calls:
-                yield ToolStartedEvent(name=call.name, arguments=call.arguments)
+            confirming = {tool.name for tool in tools if tool.needs_confirmation}
+            held = [
+                index for index, call in enumerate(calls) if call.name in confirming
+            ]
+            running = [index for index in range(len(calls)) if index not in held]
+            for index in running:
+                yield ToolStartedEvent(
+                    name=calls[index].name, arguments=calls[index].arguments
+                )
 
             results: dict[int, tuple[str, bool]] = {}
-            async with aclosing(self._invoke_concurrently(calls, user_id)) as finished:
-                async for index, content, is_error in finished:
+            for index in held:
+                content, is_error, requested = await self._hold_for_confirmation(
+                    calls[index], user_id, spoken
+                )
+                results[index] = (content, is_error)
+                if requested is not None:
+                    confirmations.append(requested)
+                    yield ConfirmationRequiredEvent(action=requested)
+
+            runnable = [calls[index] for index in running]
+            invoking = self._invoke_concurrently(runnable, user_id)
+            async with aclosing(invoking) as finished:
+                async for position, content, is_error in finished:
+                    index = running[position]
                     results[index] = (content, is_error)
                     yield ToolFinishedEvent(name=calls[index].name, failed=is_error)
 
@@ -326,7 +376,39 @@ class Agent:
             text=TOOL_LIMIT_MESSAGE,
             model=self._provider.model,
             tool_calls=invocations,
+            pending_actions=confirmations,
         )
+
+    async def _hold_for_confirmation(
+        self, call: ToolCall, user_id: uuid.UUID, spoken: bool
+    ) -> tuple[str, bool, PendingActionSummary | None]:
+        if self._pending_actions is None:
+            return CONFIRMATION_UNAVAILABLE_RESULT, True, None
+        try:
+            with anyio.CancelScope(shield=True):
+                record = await self._pending_actions.request(
+                    user_id, call.name, call.arguments
+                )
+        except Exception:
+            logger.exception("Could not record a confirmation for %s", call.name)
+            return CONFIRMATION_FAILED_RESULT, True, None
+        content = AWAITING_CONFIRMATION_RESULT.format(summary=record.summary)
+        if spoken:
+            content += SPOKEN_CONFIRMATION_RESULT
+        return content, False, summary_of(record)
+
+    async def carry_out(
+        self, name: str, arguments: dict[str, Any], user_id: uuid.UUID
+    ) -> tuple[str, bool]:
+        with anyio.CancelScope(shield=True):
+            try:
+                await self._toolbox.tools_for(user_id)
+            except Exception:
+                logger.exception("Could not refresh tools before running %s", name)
+            return await self._invoke(
+                ToolCall(id=APPROVED_CALL_ID, name=name, arguments=arguments),
+                user_id,
+            )
 
     async def _invoke_concurrently(
         self, calls: Sequence[ToolCall], user_id: uuid.UUID

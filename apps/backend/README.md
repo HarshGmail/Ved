@@ -132,7 +132,8 @@ it costs in tokens.
 ## Plan (family planner)
 
 Plan, the family planner on the home server, is reached over its MCP endpoint
-and its tools appear as `plan.<tool>`; `delete_*` tools are never exposed. Each
+and its tools appear as `plan.<tool>`; delete tools run only after the person
+approves them on a confirmation card (see Confirmations). Each
 person links their own Plan token on the Connections page (see below). The
 owner can keep the older global setup: `./ved set-plan-token <file>` writes
 `VED_PLAN_MCP_TOKEN`, which is used for the owner only while the owner has no
@@ -402,3 +403,16 @@ Set it before the first upgrade; later changes do not rename the owner.
 
 The `people`, `memory` and `reminders` MCP servers take a `user_id` argument that
 `MCPToolbox` injects on every call and strips from the schemas the model sees.
+
+## Confirmations
+
+Tools that delete, remove, clear, cancel, reset, send, pay, transfer, shut
+down, purchase, forget, erase, wipe, unlock or revoke, tools an MCP server
+annotates as destructive, and any tool named in `VED_CONFIRMATION_TOOLS` do not
+run when the model calls them. The backend records a `pending_actions` row,
+streams a `confirm` event and the web client shows an Approve / Deny card.
+Approving runs the stored call once, within ten minutes
+(`VED_PENDING_ACTION_LIFETIME_MINUTES`); denying tells the model it was
+declined. Tools named in `VED_SAFE_TOOLS` skip the check unless they are also in
+`VED_CONFIRMATION_TOOLS`. Both settings take comma-separated full tool names
+such as `tv.power_off`.
