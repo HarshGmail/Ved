@@ -366,7 +366,8 @@ export function Chat({
         { role: "ved", reply, readId },
         ...cardTurns(reply.pending_actions),
       ]);
-      if (!voice && readVoiceSettings().autoRead) speakAloud(readId, reply.text);
+      const settings = readVoiceSettings();
+      if (!voice && settings.autoRead && !settings.muted) speakAloud(readId, reply.text);
       onReply?.(reply.conversation_id);
     },
     [onReply, speakAloud],

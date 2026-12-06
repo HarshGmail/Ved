@@ -12,12 +12,13 @@ export function createSpeechStream(
   player: VoicePlayer,
   options: SpeechOptions,
   onSentence: () => void = () => undefined,
+  isMuted: () => boolean = () => false,
 ): SpeechStream {
   let pending = "";
   let cancelled = false;
 
   function queue(raw: string): void {
-    if (cancelled) return;
+    if (cancelled || isMuted()) return;
     const spoken = toSpeakableText(raw).trim();
     if (spoken === "") return;
     player.enqueue(spoken, options);

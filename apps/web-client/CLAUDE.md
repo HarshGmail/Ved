@@ -40,6 +40,10 @@ Next.js 16 App Router + TypeScript PWA. Look topics up in
   reply (events `decided`, tokens, `done`) like a normal turn. A 404, 409 or 410
   closes the card; the card shows the backend's summary of the stored call, never
   text the model wrote for it. In talk mode the notice asks the person to confirm on screen.
+- **Muting Ved's voice is one saved setting** (`muted` in `ved.voice`). The talk
+  overlay's speaker button and Settings → Voice both write it; talk mode and
+  auto-read check it per sentence, so unmuting speaks from the next sentence.
+  The speaker button on a reply is explicit and ignores it.
 - **Assistant replies render as markdown** through `markdown-reply.tsx`. Raw
   HTML is never rendered; links open with `rel="noopener noreferrer"`.
 - **Every icon is generated from `assets/ved-mark.png`** by

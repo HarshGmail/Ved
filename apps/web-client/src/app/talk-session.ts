@@ -31,6 +31,7 @@ export interface TalkSession {
   interrupt: () => void;
   end: () => void;
   hearAgain: () => void;
+  muteChanged: () => void;
   readLevel: () => number;
 }
 
@@ -135,6 +136,7 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
         turn.speaking = true;
         deps.emit({ phase: "speaking" });
       },
+      () => readVoiceSettings().muted,
     );
     const current: Turn = { stream, finished, resolve: resolveFinished, speaking: false };
     turn = current;
@@ -232,6 +234,14 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
     },
     hearAgain() {
       void player.resumeHeld();
+    },
+    muteChanged() {
+      if (!readVoiceSettings().muted || turn === null) return;
+      player.stop();
+      if (turn.speaking) {
+        turn.speaking = false;
+        deps.emit({ phase: "thinking" });
+      }
     },
     end() {
       running = false;

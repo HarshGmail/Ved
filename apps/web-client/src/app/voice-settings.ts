@@ -4,6 +4,7 @@ export type ListenLanguage = "en-IN" | "te-IN" | "hi-IN" | "en-US";
 
 export interface VoiceSettings {
   autoRead: boolean;
+  muted: boolean;
   voiceName: string | null;
   teluguVoiceName: string | null;
   hindiVoiceName: string | null;
@@ -44,6 +45,7 @@ const SPOKEN_LANGUAGE_CODES: Record<ListenLanguage, string> = {
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   autoRead: false,
+  muted: false,
   voiceName: null,
   teluguVoiceName: null,
   hindiVoiceName: null,
@@ -84,6 +86,7 @@ export function parseVoiceSettings(raw: string | null): VoiceSettings {
     const fields = stored as Record<string, unknown>;
     return {
       autoRead: fields.autoRead === true,
+      muted: fields.muted === true,
       voiceName: optionalName(fields.voiceName),
       teluguVoiceName: optionalName(fields.teluguVoiceName),
       hindiVoiceName: optionalName(fields.hindiVoiceName),
