@@ -4,7 +4,13 @@ from fastapi import FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
 from ved_voice.limits import MAX_AUDIO_BYTES
-from ved_voice.schemas import SpeakRequest, StatusResponse, TranscriptResponse, Voice
+from ved_voice.schemas import (
+    CustomVoiceCreated,
+    SpeakRequest,
+    StatusResponse,
+    TranscriptResponse,
+    Voice,
+)
 from ved_voice.service import RequestRejectedError, VoiceService
 
 WAV_MEDIA_TYPE = "audio/wav"
@@ -40,5 +46,19 @@ def create_app(service: VoiceService) -> FastAPI:
     ) -> TranscriptResponse:
         data = await audio.read(MAX_AUDIO_BYTES + 1)
         return await service.transcribe(data, language)
+
+    @app.put("/custom-voices/{voice_id}")
+    async def add_custom_voice(
+        voice_id: str,
+        audio: Annotated[UploadFile, File()],
+        gender: Annotated[str, Form()],
+    ) -> CustomVoiceCreated:
+        data = await audio.read(MAX_AUDIO_BYTES + 1)
+        return await service.add_custom_voice(voice_id, data, gender)
+
+    @app.delete("/custom-voices/{voice_id}", status_code=204)
+    async def delete_custom_voice(voice_id: str) -> Response:
+        await service.delete_custom_voice(voice_id)
+        return Response(status_code=204)
 
     return app

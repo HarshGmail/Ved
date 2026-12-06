@@ -9,10 +9,23 @@ dependencies = [
     "fastapi>=0.115",
     "kokoro-onnx>=0.6.1",
     "numpy>=2.0.2",
+    "onnxruntime>=1.20",
+    "piper-tts>=1.9,<2",
     "pydantic-settings>=2.6",
     "python-multipart>=0.0.32",
     "uvicorn>=0.32",
 ]
+
+[project.optional-dependencies]
+cloning = ["torch>=2.6"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'", extra = "cloning" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [dependency-groups]
 dev = [

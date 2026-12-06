@@ -315,3 +315,104 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+.primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.secondary {
+  min-height: 2.5rem;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 1rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secondary:focus-visible,
+.secondary:has(:focus-visible),
+.textInput:focus-visible {
+  outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+  outline-offset: 2px;
+}
+
+.textInput {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.625rem;
+  border-radius: 0.625rem;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.buttonRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.checkRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.checkRow input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin-top: 0.125rem;
+  accent-color: var(--accent);
+}
+
+.error {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: #f85149;
+  overflow-wrap: anywhere;
+}
+
+.voiceList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.voiceRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.voiceName {
+  flex: 1 1 8rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.voiceMeta {
+  font-weight: 400;
+  opacity: 0.6;
+}

@@ -19,6 +19,7 @@ import type {
   BriefingSettings,
   BriefingSettingsUpdate,
   ClaudeUsage,
+  CustomVoice,
   McpConnection,
   McpConnectionDraft,
   McpConnectionList,
@@ -34,6 +35,7 @@ import type {
   FamilyOverview,
   HealthStatus,
   Me,
+  NewCustomVoice,
   PendingActionList,
   PrivateNoteList,
   PushStatus,
@@ -70,6 +72,15 @@ function documentForm(file: Blob, filename: string): FormData {
 
 function audioExtension(mediaType: string): string {
   return AUDIO_EXTENSIONS.find(([needle]) => mediaType.includes(needle))?.[1] ?? DEFAULT_AUDIO_EXTENSION;
+}
+
+function customVoiceForm(voice: NewCustomVoice): FormData {
+  const form = new FormData();
+  form.append(AUDIO_FIELD, voice.audio, voice.filename);
+  form.append("name", voice.name);
+  form.append("gender", voice.gender);
+  form.append("consent", String(voice.consent));
+  return form;
 }
 
 function transcriptionForm(audio: Blob, language?: string): FormData {
@@ -155,6 +166,28 @@ export function createConnector(overrides: Partial<ConnectorConfig> = {}) {
         binary: true,
         timeoutMs: VOICE_SPEAK_TIMEOUT_MS,
         signal: options.signal,
+      }),
+    customVoices: (options: Pick<RequestOptions, "signal"> = {}) =>
+      request<CustomVoice[]>({ path: "/voice/custom-voices", ...options }),
+    createCustomVoice: (
+      voice: NewCustomVoice,
+      options: Pick<RequestOptions, "signal"> = {},
+    ) =>
+      request<CustomVoice>({
+        method: "POST",
+        path: "/voice/custom-voices",
+        body: customVoiceForm(voice),
+        timeoutMs: VOICE_TRANSCRIBE_TIMEOUT_MS,
+        ...options,
+      }),
+    deleteCustomVoice: (
+      voiceId: string,
+      options: Pick<RequestOptions, "signal"> = {},
+    ) =>
+      request<null>({
+        method: "DELETE",
+        path: `/voice/custom-voices/${voiceId}`,
+        ...options,
       }),
     transcribe: (
       audio: Blob,
@@ -367,6 +400,8 @@ export type {
   BriefingSettings,
   BriefingSettingsUpdate,
   ClaudeUsage,
+  CustomVoice,
+  CustomVoiceGender,
   McpConnection,
   McpConnectionDraft,
   McpConnectionList,
@@ -387,6 +422,7 @@ export type {
   FamilyPerson,
   HealthStatus,
   Me,
+  NewCustomVoice,
   PendingAction,
   PendingActionList,
   PendingActionStatus,

@@ -6,8 +6,12 @@ import { voiceLanguageFor } from "./speech-voice";
 const SAFETY_MARGIN_MS = 2000;
 const RESUME_TIMEOUT_MS = 800;
 
+export type ServerVoiceLanguage = "en" | "te" | "hi";
+
+export type ServerVoiceChoices = Partial<Record<ServerVoiceLanguage, string>>;
+
 export interface SpeechOptions {
-  voice?: string;
+  voices: ServerVoiceChoices;
   speed: number;
   serverLanguages: readonly string[];
 }
@@ -126,8 +130,9 @@ export function createVoicePlayer(): VoicePlayer {
 
   function prepare(text: string, options: SpeechOptions): SpeechJob {
     if (!routesToServer(text, options.serverLanguages)) return { text, options, server: null };
+    const voice = options.voices[voiceLanguageFor(text) ?? "en"];
     const server = connector
-      .speak(text, { voice: options.voice, speed: options.speed, signal: fetches.signal })
+      .speak(text, { voice, speed: options.speed, signal: fetches.signal })
       .then(
         (audio) => audio,
         () => null,

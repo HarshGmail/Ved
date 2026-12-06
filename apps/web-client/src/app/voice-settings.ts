@@ -13,6 +13,8 @@ export interface VoiceSettings {
   listenLang: ListenLanguage;
   autoSend: boolean;
   serverVoiceName: string | null;
+  serverTeluguVoice: string | null;
+  serverHindiVoice: string | null;
   serverSpeed: number;
 }
 
@@ -54,6 +56,8 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   listenLang: "en-IN",
   autoSend: true,
   serverVoiceName: null,
+  serverTeluguVoice: null,
+  serverHindiVoice: null,
   serverSpeed: 1,
 };
 
@@ -101,6 +105,8 @@ export function parseVoiceSettings(raw: string | null): VoiceSettings {
         : DEFAULT_VOICE_SETTINGS.listenLang,
       autoSend: typeof fields.autoSend === "boolean" ? fields.autoSend : DEFAULT_VOICE_SETTINGS.autoSend,
       serverVoiceName: optionalName(fields.serverVoiceName),
+      serverTeluguVoice: optionalName(fields.serverTeluguVoice),
+      serverHindiVoice: optionalName(fields.serverHindiVoice),
       serverSpeed: isFiniteNumber(fields.serverSpeed)
         ? clampToRange(fields.serverSpeed, SERVER_SPEED_RANGE)
         : DEFAULT_VOICE_SETTINGS.serverSpeed,

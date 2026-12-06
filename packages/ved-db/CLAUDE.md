@@ -15,6 +15,10 @@ import these models through `[tool.uv.sources]` (path, editable).
   unique per user, not globally. Tests add users with `ved_db.testing.add_user`.
 - **`private_notes` is owned per user** (`owner_column`, cascade on delete); no one
   reads another person's rows.
+- **`custom_voices` is owned per user** (`owner_column`, cascade on delete) and
+  unique on `(user_id, name)`. It holds the name, gender, sample length and
+  `consented_at`; the sample and its embedding live on the ved-voice volume, keyed
+  by this row's id. Deleting a user cascades the row but not the files.
 - **`briefing_settings` is keyed by `user_id`** (one row per person, cascade on
   delete; no row means the defaults) and `family_birthday_alerts` is owned per
   user and unique on `(user_id, family_person_id, year)`, which is what makes a

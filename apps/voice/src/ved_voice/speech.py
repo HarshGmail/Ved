@@ -17,6 +17,12 @@ class AudioDecodeError(Exception):
     pass
 
 
+class AudioTooShortError(Exception):
+    def __init__(self, limit_seconds: float) -> None:
+        super().__init__(f"Audio is shorter than {limit_seconds:g} seconds")
+        self.limit_seconds = limit_seconds
+
+
 @dataclass(frozen=True)
 class Transcript:
     text: str
@@ -31,6 +37,19 @@ class SpeechSynthesizer(Protocol):
 
     def synthesize(
         self, text: str, voice: str, speed: float
+    ) -> NDArray[np.float32]: ...
+
+
+class VoiceConverter(Protocol):
+    sample_rate: int
+
+    def embed(self, samples: NDArray[np.float32]) -> NDArray[np.float32]: ...
+
+    def convert(
+        self,
+        samples: NDArray[np.float32],
+        source: NDArray[np.float32],
+        target: NDArray[np.float32],
     ) -> NDArray[np.float32]: ...
 
 

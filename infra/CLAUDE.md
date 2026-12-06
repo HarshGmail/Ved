@@ -14,8 +14,10 @@ Day to day, use `./ved` from the repo root rather than calling compose directly.
   `apps/backend/.env`. Run one or the other — both want port 8000.
 - **Postgres 18 wants its volume at `/var/lib/postgresql`**, not `.../data`.
 - **The voice service has no port.** `ved-voice` (apps/voice) listens on 8300
-  inside the compose network, is capped at 1536 MB, and only the backend calls
+  inside the compose network, is capped at 2304 MB, and only the backend calls
   it. Its models are downloaded at image build, so the build needs network access.
+  Custom voice samples and embeddings live on the `voice-custom` volume
+  (`/data/custom-voices`); `./ved down` keeps it, `docker volume rm` deletes them.
 - **`home` is attached only by `compose.server.yaml`**, used only by `./ved server`
   on the Linux server. The Mac never names it, so `./ved db` and `./ved api` are unchanged.
 - **The backend reads the family directory from `home-admin`** over that `home`

@@ -85,6 +85,13 @@ FastAPI, Python 3.13, managed by **uv** — `uv run` handles the venv; never
 - **Shopping lists live in Plan.** Ved exposes `plan.list_lists`, `plan.add_list_items`,
   `plan.list_items` and `plan.tick_list_items` (in `DEFAULT_EXPOSED_TOOLS`) and shows
   them in `SYSTEM_PROMPT` examples; no list-deleting tool is ever exposed.
+- **Custom voices are owner-checked before ved-voice is called.** `custom_voices`
+  rows are per user; `POST /voice/custom-voices` needs consent, a 1 to 40
+  character name, a gender and a 10 MB sample, enrols it in ved-voice and only
+  then inserts the row (a failed insert deletes the sample again). `/voice/speak`
+  forwards a `custom:<uuid>` voice only after `CustomVoiceStore.get(user.id, ...)`
+  succeeds, so another person's voice is a 404. Delete removes the sample first;
+  if ved-voice is unreachable the row stays so it can be retried.
 - MCP servers start once in the lifespan and stay open; one that fails to start
   is logged and skipped. The package is `tools/`, not `mcp/` (that would shadow
   the SDK).

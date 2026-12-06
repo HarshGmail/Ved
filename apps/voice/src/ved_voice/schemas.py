@@ -8,6 +8,7 @@ class Voice(BaseModel):
     name: str
     language: str
     gender: str
+    label: str
 
 
 class SpeakRequest(BaseModel):
@@ -20,9 +21,17 @@ class StatusResponse(BaseModel):
     stt: bool
     tts_languages: list[str]
     default_voice: str
+    default_voices: dict[str, str]
+    voices: list[Voice]
+    cloning: bool
 
 
 class TranscriptResponse(BaseModel):
     text: str
     language: str
+    duration_seconds: float
+
+
+class CustomVoiceCreated(BaseModel):
+    id: str
     duration_seconds: float

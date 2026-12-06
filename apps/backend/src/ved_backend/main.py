@@ -38,6 +38,18 @@ from ved_backend.connections import (
     ConnectionStore,
     probe,
 )
+from ved_backend.custom_voices import (
+    CUSTOM_VOICE_LANGUAGE,
+    CUSTOM_VOICE_PREFIX,
+    CustomVoiceEntry,
+    CustomVoiceLimitError,
+    CustomVoiceNameTakenError,
+    CustomVoiceNotFoundError,
+    CustomVoiceStore,
+    clean_custom_voice_name,
+    is_custom_voice_gender,
+    parse_custom_voice,
+)
 from ved_backend.database import engine, session_factory
 from ved_backend.documents import DocumentLibrary, DocumentNotFoundError
 from ved_backend.extraction import UnsupportedDocumentError
@@ -89,6 +101,7 @@ from ved_backend.schemas import (
     ConversationStatus,
     ConversationSummary,
     ConversationTranscript,
+    CustomVoiceSummary,
     DocumentList,
     DocumentSummary,
     FamilyNoteList,
@@ -156,6 +169,14 @@ logger = logging.getLogger(__name__)
 NO_TOOLS_MESSAGE = "No MCP servers are connected, so Ved cannot act yet."
 NOTE_NOT_FOUND_MESSAGE = "That family note does not exist."
 PRIVATE_NOTE_NOT_FOUND_MESSAGE = "That note does not exist."
+CUSTOM_VOICE_NOT_FOUND_MESSAGE = "That voice does not exist."
+CUSTOM_VOICE_NAME_MESSAGE = "Give the voice a name of 1 to 40 characters."
+CUSTOM_VOICE_GENDER_MESSAGE = "Choose male or female."
+CUSTOM_VOICE_CONSENT_MESSAGE = (
+    "Confirm that this is your voice, or that this person has agreed to it."
+)
+CUSTOM_VOICE_TAKEN_MESSAGE = "You already have a voice with that name."
+CUSTOM_VOICE_LIMIT_MESSAGE = "You have reached the limit of custom voices."
 PENDING_ACTION_NOT_FOUND_MESSAGE = "That action does not exist."
 PENDING_ACTION_EXPIRED_MESSAGE = "That action expired; ask Ved again."
 DECISION_FAILED_MESSAGE = "Ved could not record that decision."
@@ -265,6 +286,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     )
     application.state.push = push
     application.state.voice = VoiceClient(settings.voice_url)
+    application.state.custom_voices = CustomVoiceStore(session_factory)
     application.state.turns = TurnRegistry()
     application.state.scheduler = scheduler
     application.state.agent = Agent(
@@ -1057,24 +1079,152 @@ def voice_client() -> VoiceClient:
     return app.state.voice
 
 
+def custom_voice_store() -> CustomVoiceStore:
+    return app.state.custom_voices
+
+
+def custom_voice_info(entry: CustomVoiceEntry) -> VoiceInfo:
+    return VoiceInfo(
+        id=f"{CUSTOM_VOICE_PREFIX}{entry.id}",
+        name=entry.name,
+        language=CUSTOM_VOICE_LANGUAGE,
+        gender=entry.gender,
+        label=f"{entry.name} (your voice)",
+        custom=True,
+    )
+
+
+def custom_voice_summary(entry: CustomVoiceEntry) -> CustomVoiceSummary:
+    return CustomVoiceSummary(
+        id=entry.id,
+        name=entry.name,
+        gender=entry.gender,
+        duration_seconds=entry.duration_seconds,
+        created_at=entry.created_at,
+    )
+
+
+def custom_voice_not_found() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail=CUSTOM_VOICE_NOT_FOUND_MESSAGE
+    )
+
+
+async def owned_custom_voices(user: User, cloning: bool) -> list[VoiceInfo]:
+    if not cloning:
+        return []
+    entries = await custom_voice_store().list(user.id)
+    return [custom_voice_info(entry) for entry in entries]
+
+
 @app.get("/voice/status")
-async def read_voice_status(_: CurrentUser) -> VoiceStatus:
-    return await voice_client().status()
+async def read_voice_status(user: CurrentUser) -> VoiceStatus:
+    voice_status = await voice_client().status()
+    custom = await owned_custom_voices(user, voice_status.cloning)
+    return voice_status.model_copy(update={"voices": [*voice_status.voices, *custom]})
 
 
 @app.get("/voice/voices")
-async def list_voices(_: CurrentUser) -> list[VoiceInfo]:
-    return await voice_client().voices()
+async def list_voices(user: CurrentUser) -> list[VoiceInfo]:
+    stock = await voice_client().voices()
+    custom = await owned_custom_voices(user, True)
+    return [*stock, *custom]
 
 
 @app.post("/voice/speak")
-async def speak_reply(request: VoiceSpeakRequest, _: CurrentUser) -> StreamingResponse:
-    upstream = await voice_client().speak(request.model_dump(exclude_none=True))
+async def speak_reply(
+    request: VoiceSpeakRequest, user: CurrentUser
+) -> StreamingResponse:
+    body = request.model_dump(exclude_none=True)
+    if request.voice is not None and request.voice.startswith(CUSTOM_VOICE_PREFIX):
+        voice_id = parse_custom_voice(request.voice)
+        if voice_id is None:
+            raise custom_voice_not_found()
+        try:
+            await custom_voice_store().get(user.id, voice_id)
+        except CustomVoiceNotFoundError as error:
+            raise custom_voice_not_found() from error
+        body["voice"] = f"{CUSTOM_VOICE_PREFIX}{voice_id}"
+    upstream = await voice_client().speak(body)
     return StreamingResponse(
         upstream.aiter_bytes(),
         media_type=WAV_MEDIA_TYPE,
         background=BackgroundTask(upstream.aclose),
     )
+
+
+@app.get("/voice/custom-voices")
+async def list_custom_voices(user: CurrentUser) -> list[CustomVoiceSummary]:
+    entries = await custom_voice_store().list(user.id)
+    return [custom_voice_summary(entry) for entry in entries]
+
+
+@app.post("/voice/custom-voices", status_code=status.HTTP_201_CREATED)
+async def create_custom_voice(
+    user: CurrentUser,
+    audio: Annotated[UploadFile, File()],
+    name: Annotated[str, Form()],
+    gender: Annotated[str, Form()],
+    consent: Annotated[bool, Form()] = False,
+) -> CustomVoiceSummary:
+    if not consent:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=CUSTOM_VOICE_CONSENT_MESSAGE,
+        )
+    clean_name = clean_custom_voice_name(name)
+    if clean_name is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=CUSTOM_VOICE_NAME_MESSAGE,
+        )
+    if not is_custom_voice_gender(gender):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=CUSTOM_VOICE_GENDER_MESSAGE,
+        )
+    data = await audio.read(MAX_AUDIO_BYTES + 1)
+    if len(data) > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"Audio is larger than {MAX_AUDIO_BYTES // MEBIBYTE} MB.",
+        )
+    store = custom_voice_store()
+    try:
+        await store.check_can_add(user.id, clean_name)
+    except CustomVoiceNameTakenError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=CUSTOM_VOICE_TAKEN_MESSAGE
+        ) from error
+    except CustomVoiceLimitError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=CUSTOM_VOICE_LIMIT_MESSAGE
+        ) from error
+    voice_id = uuid.uuid4()
+    seconds = await voice_client().add_custom_voice(
+        str(voice_id),
+        data,
+        filename=audio.filename or "sample",
+        content_type=audio.content_type or "application/octet-stream",
+        gender=gender,
+    )
+    try:
+        entry = await store.create(user.id, voice_id, clean_name, gender, seconds)
+    except BaseException:
+        await voice_client().delete_custom_voice(str(voice_id))
+        raise
+    return custom_voice_summary(entry)
+
+
+@app.delete("/voice/custom-voices/{voice_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_custom_voice(voice_id: uuid.UUID, user: CurrentUser) -> None:
+    store = custom_voice_store()
+    try:
+        await store.get(user.id, voice_id)
+    except CustomVoiceNotFoundError as error:
+        raise custom_voice_not_found() from error
+    await voice_client().delete_custom_voice(str(voice_id))
+    await store.delete(user.id, voice_id)
 
 
 @app.post("/voice/transcribe")
