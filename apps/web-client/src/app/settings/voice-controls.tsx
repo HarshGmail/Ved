@@ -18,6 +18,9 @@ import styles from "./settings.module.css";
 
 const UNSUPPORTED_DEVICE_COPY = "This browser can't read replies aloud on its own.";
 const AUTO_READ_LABEL = "Read replies aloud automatically";
+const MUTE_LABEL = "Mute Ved's voice";
+const MUTE_HINT =
+  "Talk mode and automatic reading stay silent. The speaker button on a reply still reads it.";
 const AUTO_SEND_LABEL = "Send automatically after speaking";
 const IPHONE_TAP_HINT = "On iPhone, Ved starts reading after you've tapped once in the app.";
 const ENHANCED_VOICE_TIP =
@@ -169,6 +172,15 @@ export function VoiceControls() {
   return (
     <>
       <ServerVoiceControls status={status} settings={settings} />
+
+      <div className={styles.group}>
+        <ToggleRow
+          label={MUTE_LABEL}
+          checked={settings.muted}
+          onChange={(muted) => updateVoiceSettings({ muted })}
+        />
+        <p className={styles.hint}>{MUTE_HINT}</p>
+      </div>
 
       <div className={styles.group}>
         <ToggleRow
