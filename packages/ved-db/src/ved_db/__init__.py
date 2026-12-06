@@ -1,5 +1,7 @@
 from ved_db.engine import create_engine, create_session_factory
 from ved_db.models import (
+    CUSTOM_VOICE_GENDERS,
+    CUSTOM_VOICE_NAME_MAX_LENGTH,
     DEFAULT_BRIEFING_TIME,
     DOCUMENT_STATUSES,
     EMBEDDING_DIMENSIONS,
@@ -12,6 +14,7 @@ from ved_db.models import (
     BriefingSettings,
     Conversation,
     ConversationMessage,
+    CustomVoice,
     Document,
     DocumentChunk,
     DocumentStatus,
@@ -32,6 +35,8 @@ from ved_db.models import (
 )
 
 __all__ = [
+    "CUSTOM_VOICE_GENDERS",
+    "CUSTOM_VOICE_NAME_MAX_LENGTH",
     "DEFAULT_BRIEFING_TIME",
     "DOCUMENT_STATUSES",
     "EMBEDDING_DIMENSIONS",
@@ -44,6 +49,7 @@ __all__ = [
     "BriefingSettings",
     "Conversation",
     "ConversationMessage",
+    "CustomVoice",
     "Document",
     "DocumentChunk",
     "DocumentStatus",

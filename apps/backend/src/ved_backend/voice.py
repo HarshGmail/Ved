@@ -9,6 +9,7 @@ WAV_MEDIA_TYPE = "audio/wav"
 STATUS_TIMEOUT_SECONDS = 5.0
 SPEAK_TIMEOUT_SECONDS = 30.0
 TRANSCRIBE_TIMEOUT_SECONDS = 45.0
+ENROL_TIMEOUT_SECONDS = 60.0
 UNREACHABLE_STATUS = VoiceStatus(stt=False, tts_languages=[], default_voice=None)
 UNAVAILABLE_MESSAGE = "The voice service is not reachable right now."
 REJECTED_MESSAGE = "The voice service could not handle that request."
@@ -84,6 +85,31 @@ class VoiceClient:
         response = await self._send(request)
         return VoiceTranscript.model_validate(response.json())
 
+    async def add_custom_voice(
+        self,
+        voice_id: str,
+        audio: bytes,
+        *,
+        filename: str,
+        content_type: str,
+        gender: str,
+    ) -> float:
+        request = self._client.build_request(
+            "PUT",
+            f"/custom-voices/{voice_id}",
+            files={"audio": (filename, audio, content_type)},
+            data={"gender": gender},
+            timeout=ENROL_TIMEOUT_SECONDS,
+        )
+        response = await self._send(request)
+        return float(response.json()["duration_seconds"])
+
+    async def delete_custom_voice(self, voice_id: str) -> None:
+        request = self._client.build_request(
+            "DELETE", f"/custom-voices/{voice_id}", timeout=STATUS_TIMEOUT_SECONDS
+        )
+        await self._send(request)
+
     async def _send(
         self, request: httpx2.Request, *, stream: bool = False
     ) -> httpx2.Response:
@@ -91,7 +117,7 @@ class VoiceClient:
             response = await self._client.send(request, stream=stream)
         except httpx2.HTTPError as error:
             raise VoiceUnavailableError() from error
-        if response.status_code != httpx2.codes.OK:
+        if response.is_error:
             await response.aread()
             detail = rejection_detail(response)
             await response.aclose()

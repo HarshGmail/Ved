@@ -46,17 +46,30 @@ class AgentRequest(BaseModel):
     )
 
 
-class VoiceStatus(BaseModel):
-    stt: bool
-    tts_languages: list[str]
-    default_voice: str | None
-
-
 class VoiceInfo(BaseModel):
     id: str
     name: str
     language: str
     gender: str
+    label: str
+    custom: bool = False
+
+
+class VoiceStatus(BaseModel):
+    stt: bool
+    tts_languages: list[str]
+    default_voice: str | None
+    default_voices: dict[str, str] = Field(default_factory=dict)
+    voices: list[VoiceInfo] = Field(default_factory=list)
+    cloning: bool = False
+
+
+class CustomVoiceSummary(BaseModel):
+    id: uuid.UUID
+    name: str
+    gender: str
+    duration_seconds: float
+    created_at: datetime
 
 
 class VoiceSpeakRequest(BaseModel):

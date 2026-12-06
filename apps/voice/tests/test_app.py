@@ -2,8 +2,10 @@ import io
 import wave
 
 from fakes import (
-    ENGLISH_VOICE,
-    HINDI_VOICE,
+    ALL_VOICES,
+    DEFAULT_VOICES,
+    HINDI_SENTENCE,
+    TELUGU_SENTENCE,
     WAV_AUDIO,
     WEBM_AUDIO,
     FakeRecognizer,
@@ -15,14 +17,17 @@ from ved_voice.service import RequestRejectedError, language_hint
 from ved_voice.speech import AudioDecodeError
 
 
-def test_status_reports_the_engines_and_default_voice(client) -> None:
+def test_status_reports_the_engines_voices_and_defaults(client) -> None:
     response = client.get("/status")
 
     assert response.status_code == 200
     assert response.json() == {
         "stt": True,
-        "tts_languages": ["en", "hi"],
+        "tts_languages": ["en", "hi", "te"],
         "default_voice": "bm_george",
+        "default_voices": DEFAULT_VOICES,
+        "voices": [voice.model_dump() for voice in ALL_VOICES],
+        "cloning": False,
     }
 
 
@@ -30,10 +35,7 @@ def test_voices_list_every_installed_voice(client) -> None:
     response = client.get("/voices")
 
     assert response.status_code == 200
-    assert response.json() == [
-        ENGLISH_VOICE.model_dump(),
-        HINDI_VOICE.model_dump(),
-    ]
+    assert response.json() == [voice.model_dump() for voice in ALL_VOICES]
 
 
 def test_speak_returns_a_mono_wav_at_24_khz(client) -> None:
@@ -50,6 +52,21 @@ def test_speak_uses_the_default_voice_and_speed(client, synthesizer) -> None:
     client.post("/speak", json={"text": "Hello."})
 
     assert synthesizer.calls == [("Hello.", "bm_george", 1.0)]
+
+
+def test_speak_uses_the_default_voice_of_each_sentence_language(
+    client, synthesizer
+) -> None:
+    client.post(
+        "/speak",
+        json={"text": f"Hello there. {TELUGU_SENTENCE} {HINDI_SENTENCE}"},
+    )
+
+    assert [call[1] for call in synthesizer.calls] == [
+        "bm_george",
+        "te_rasa_male",
+        "hf_alpha",
+    ]
 
 
 def test_speak_passes_the_requested_voice_and_speed(client, synthesizer) -> None:

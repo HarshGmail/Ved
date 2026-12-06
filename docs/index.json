@@ -299,7 +299,7 @@
       ]
     },
     "read-aloud": {
-      "summary": "Replies read aloud and voice dictation. When Ved's server reports a voice (GET /voice/status), replies are spoken by the server's neural voice through the shared audio engine; otherwise the device's own speech engines (speechSynthesis and SpeechRecognition) are used. Telugu and Hindi sentences use the device voice unless the server speaks that language.",
+      "summary": "Replies read aloud and voice dictation. When Ved's server reports voices (GET /voice/status), replies are spoken by the server's neural voice for each sentence's language through the shared audio engine; otherwise the device's own speech engines are used.",
       "files": [
         "apps/web-client/src/app/use-read-aloud.ts",
         "apps/web-client/src/app/use-speech-input.ts",
@@ -318,7 +318,9 @@
         "apps/web-client/src/app/settings/settings-panel.tsx",
         "apps/web-client/src/app/settings/settings.module.css",
         "apps/web-client/src/app/icons.tsx",
-        "apps/backend/src/ved_backend/agent.py"
+        "apps/backend/src/ved_backend/agent.py",
+        "apps/web-client/src/app/sample-recording.ts",
+        "apps/web-client/src/app/settings/custom-voices.tsx"
       ],
       "symbols": [
         "useReadAloud",
@@ -352,10 +354,14 @@
         "SpeakerIcon",
         "StopIcon",
         "MicIcon",
-        "SYSTEM_PROMPT"
+        "SYSTEM_PROMPT",
+        "ServerVoiceChoices",
+        "chosenServerVoices",
+        "refreshVoiceStatus",
+        "CustomVoices"
       ],
       "settings": [
-        "ved.voice (localStorage): autoRead, muted, voiceName, teluguVoiceName, hindiVoiceName, rate (0.8-1.4), pitch (0.8-1.3), listenLang (en-IN, te-IN, hi-IN, en-US), autoSend, serverVoiceName (server voice id, null for the server default), serverSpeed (0.8-1.3)"
+        "ved.voice (localStorage): autoRead, muted, voiceName, teluguVoiceName, hindiVoiceName, rate (0.8-1.4), pitch (0.8-1.3), listenLang (en-IN, te-IN, hi-IN, en-US), autoSend, serverVoiceName (English server voice id, null for the server default), serverTeluguVoice, serverHindiVoice, serverSpeed (0.8-1.3)"
       ],
       "rules": [
         "Server voice, when /voice/status lists tts_languages: replies go to POST /voice/speak through the one shared AudioContext (getVoicePlayer). Speech text leaves the device only in that case. Recognition is then done by POST /voice/transcribe in talk mode; the browser's SpeechRecognition is the fallback when stt is false.",
@@ -366,7 +372,8 @@
         "Speech stops on a new send, a new or switched conversation (Chat remounts), and when the page is hidden.",
         "Settings → Voice shows the server voice picker, speed and Test voice only when the server voice is on; device controls sit under a subsection headed Device voice.",
         "Helpers in speech-text.ts, speech-voice.ts, speech-stream.ts (cutSentences) and audio-level.ts are pure. The web client has no test runner yet, so they are checked by running them directly.",
-        "A global mute (muted in ved.voice, set from talk mode or Settings → Voice) silences talk mode and auto-read. The speaker button on a reply is an explicit request and still reads aloud."
+        "A global mute (muted in ved.voice, set from talk mode or Settings → Voice) silences talk mode and auto-read. The speaker button on a reply is an explicit request and still reads aloud.",
+        "Settings → Voice has one picker and Test button per language the server speaks (English, Telugu, Hindi), each defaulting to the server's default for that language, and a Custom voices section that appears when /voice/status says cloning. A saved voice id the server no longer lists falls back to the default. A custom voice is chosen in any language picker and speaks every script."
       ],
       "tests": []
     },
@@ -972,8 +979,8 @@
         "The ollama service is behind the server compose profile, publishes no port and is capped at 4.5 GB.",
         "compose.server.yaml is the only file that attaches services to the external 'home' network; ./ved server passes it, nothing else does.",
         "The web and backend containers use container_name ved-web and ved-backend; the tunnel reaches ved-web:3000 on home.",
-        "The voice service (ved-voice, apps/voice) publishes no port and is capped at 1536 MB. It is in the default profile, so ./ved server builds and starts it.",
-        "The backend reaches home-admin at http://home-admin:3470/api/family over the 'home' network; ./ved set-family-token <file> writes VED_FAMILY_DIRECTORY_TOKEN into infra/.env and restarts the backend. ./ved server copies FAMILY_DIRECTORY_TOKEN from ~/home-admin/.env (VED_HOME_ADMIN_ENV) when it differs, so deploys set it up without a shell."
+        "The backend reaches home-admin at http://home-admin:3470/api/family over the 'home' network; ./ved set-family-token <file> writes VED_FAMILY_DIRECTORY_TOKEN into infra/.env and restarts the backend. ./ved server copies FAMILY_DIRECTORY_TOKEN from ~/home-admin/.env (VED_HOME_ADMIN_ENV) when it differs, so deploys set it up without a shell.",
+        "The voice service (ved-voice, apps/voice) publishes no port and is capped at 2304 MB (about 1.3 GB in use until the first custom voice loads torch, then about 1.8 GB), with custom voice samples on the voice-custom volume. It is in the default profile, so ./ved server builds and starts it."
       ]
     },
     "server": {
@@ -1298,7 +1305,7 @@
       ]
     },
     "voice-service": {
-      "summary": "Local neural voice and speech recognition: Kokoro text to speech and faster-whisper transcription in apps/voice, reached only through the backend's /voice routes.",
+      "summary": "Local neural voice and speech recognition: Kokoro (English, Hindi), Piper and Rasa (Telugu) text to speech, OpenVoice v2 custom voices and faster-whisper transcription in apps/voice, reached only through the backend's /voice routes.",
       "files": [
         "apps/voice/pyproject.toml",
         "apps/voice/Dockerfile",
@@ -1315,7 +1322,13 @@
         "apps/voice/src/ved_voice/limits.py",
         "apps/backend/src/ved_backend/voice.py",
         "apps/backend/src/ved_backend/main.py",
-        "infra/compose.yaml"
+        "infra/compose.yaml",
+        "apps/voice/CLAUDE.md",
+        "apps/voice/rasa-telugu.sha256",
+        "apps/voice/src/ved_voice/voices.py",
+        "apps/voice/src/ved_voice/piper_engine.py",
+        "apps/voice/src/ved_voice/rasa_engine.py",
+        "apps/voice/src/ved_voice/router.py"
       ],
       "symbols": [
         "create_app",
@@ -1344,28 +1357,40 @@
         "read_voice_status",
         "list_voices",
         "speak_reply",
-        "transcribe_audio"
+        "transcribe_audio",
+        "voice_label",
+        "script_language",
+        "PiperSynthesizer",
+        "PIPER_VOICES",
+        "RasaSynthesizer",
+        "RASA_VOICES",
+        "VoiceRouter",
+        "OUTPUT_SAMPLE_RATE"
       ],
       "settings": [
         "VED_VOICE_URL (backend, default http://ved-voice:8300)",
         "VED_VOICE_KOKORO_MODEL_PATH, VED_VOICE_KOKORO_VOICES_PATH, VED_VOICE_WHISPER_MODEL_PATH (container paths under /opt/models)",
         "VED_VOICE_DEFAULT_VOICE (bm_george)",
-        "VED_VOICE_SPEECH_CONCURRENCY (2), VED_VOICE_TRANSCRIPTION_CONCURRENCY (1), VED_VOICE_TRANSCRIPTION_THREADS (4)"
+        "VED_VOICE_SPEECH_CONCURRENCY (2), VED_VOICE_TRANSCRIPTION_CONCURRENCY (1), VED_VOICE_TRANSCRIPTION_THREADS (4)",
+        "VED_VOICE_PIPER_MODELS_PATH, VED_VOICE_RASA_MODEL_PATH (container paths under /opt/models)",
+        "VED_VOICE_DEFAULT_VOICE (bm_george), VED_VOICE_DEFAULT_TELUGU_VOICE (te_rasa_male), VED_VOICE_DEFAULT_HINDI_VOICE (hm_omega)"
       ],
       "endpoints": [
-        "ved-voice: GET /status, GET /voices, POST /speak (JSON text, voice, speed; returns audio/wav), POST /transcribe (multipart audio, form language en|hi|te|auto)",
-        "backend: GET /voice/status, GET /voice/voices, POST /voice/speak, POST /voice/transcribe; all need CurrentUser"
+        "ved-voice: GET /status (stt, tts_languages, default_voice, default_voices, voices with id, language, gender, label, cloning), GET /voices, POST /speak (JSON text, voice, speed; returns audio/wav), POST /transcribe (multipart audio, form language en|hi|te|auto), PUT and DELETE /custom-voices/{voice_id}",
+        "backend: GET /voice/status, GET /voice/voices, POST /voice/speak, POST /voice/transcribe; all need CurrentUser. Custom voice routes are under the custom-voices topic"
       ],
       "rules": [
         "Speech stays on the home server. Audio and text never go to a cloud engine; a cloud engine is a new module behind SpeechSynthesizer or SpeechRecognizer plus a setting.",
         "ved-voice publishes no port. Only the backend reaches it at http://ved-voice:8300 on the compose network.",
         "Models are pinned by URL and sha256 in apps/voice/Dockerfile and baked into the image at build time. HF_HUB_OFFLINE=1 keeps runtime from downloading anything.",
-        "Kokoro voices offered are English (a*, b*) and Hindi (h*). Kokoro has no Telugu voice, so Telugu is recognition only.",
         "Text is stripped of markup and emoji, then split into sentences and synthesised in order into one WAV. The text limit is 1500 characters.",
         "Uploads are capped at 10 MB and 60 seconds. The container is sniffed from magic bytes (WAV, WebM, Ogg, MP4/M4A), not from the content type the browser sends.",
         "Inference runs in threads behind semaphores (speech 2, transcription 1) so the event loop stays free.",
         "The backend's /voice/status answers 200 with stt false and no voices when the service is unreachable. Other failures are 503, or the service's own status when it rejects a request.",
-        "A spoken reply is AgentRequest.voice. It adds SPOKEN_REPLY_LINE to the per-turn stamp, never to the cached system prompt."
+        "A spoken reply is AgentRequest.voice. It adds SPOKEN_REPLY_LINE to the per-turn stamp, never to the cached system prompt.",
+        "Engines: Kokoro for English (a*, b*) and Hindi (h*); Piper (CC-BY-4.0) for Telugu Venkatesh (male) and Padmavathi (female); Rasa from indic-tiny-tts (CC-BY-4.0) for Telugu male and female. Piper's Hindi voices are not offered (CC-BY-NC-SA or IIT-M licence).",
+        "VoiceRouter resamples every engine to 24 kHz. A request with no voice gets the default for the script of each sentence (script_language): Telugu script uses te, Devanagari hi, anything else en.",
+        "The Rasa package is pinned file by file in apps/voice/rasa-telugu.sha256; regenerate it from a clean download, never from a folder Python has run in."
       ],
       "tests": [
         "apps/voice/tests/test_app.py",
@@ -1373,7 +1398,8 @@
         "apps/voice/tests/test_audio.py",
         "apps/backend/tests/test_voice.py",
         "apps/backend/tests/test_agent.py",
-        "apps/backend/tests/test_agent_endpoint.py"
+        "apps/backend/tests/test_agent_endpoint.py",
+        "apps/voice/tests/test_voices_and_router.py"
       ]
     },
     "family": {
@@ -1654,6 +1680,82 @@
       "tests": [
         "apps/backend/tests/test_toolbox.py",
         "apps/backend/tests/test_agent.py"
+      ]
+    },
+    "custom-voices": {
+      "summary": "Per-person custom voices: record or upload a 10 to 60 second sample, name it, confirm consent, and Ved speaks in that voice in English, Telugu or Hindi. A standard voice speaks each sentence and OpenVoice v2's tone colour converter re-voices it, on CPU, with no cloud.",
+      "files": [
+        "apps/voice/src/ved_voice/custom_voices.py",
+        "apps/voice/src/ved_voice/conversion.py",
+        "apps/voice/src/ved_voice/service.py",
+        "apps/voice/src/ved_voice/app.py",
+        "apps/voice/src/ved_voice/server.py",
+        "apps/voice/src/ved_voice/audio.py",
+        "apps/voice/Dockerfile",
+        "apps/voice/pyproject.toml",
+        "apps/backend/src/ved_backend/custom_voices.py",
+        "apps/backend/src/ved_backend/voice.py",
+        "apps/backend/src/ved_backend/main.py",
+        "apps/backend/src/ved_backend/schemas.py",
+        "apps/backend/migrations/versions/b7c3e19a5d24_add_custom_voices.py",
+        "packages/ved-db/src/ved_db/models.py",
+        "apps/web-client/src/app/settings/custom-voices.tsx",
+        "apps/web-client/src/app/sample-recording.ts",
+        "apps/web-client/src/app/voice-recording.ts",
+        "apps/web-client/src/connector/index.ts",
+        "apps/web-client/src/connector/types.ts",
+        "infra/compose.yaml"
+      ],
+      "symbols": [
+        "CustomVoice",
+        "CustomVoiceStore",
+        "ClonedVoices",
+        "OpenVoiceConverter",
+        "VoiceConverter",
+        "AudioTooShortError",
+        "parse_voice_id",
+        "CUSTOM_PREFIX",
+        "MIN_SAMPLE_SECONDS",
+        "CLONE_BASE_VOICES",
+        "ENROLMENT_TEXTS",
+        "build_cloned_voices",
+        "decode_audio",
+        "CUSTOM_VOICE_PREFIX",
+        "CUSTOM_VOICE_LIMIT",
+        "CustomVoiceEntry",
+        "CustomVoiceNotFoundError",
+        "CustomVoiceNameTakenError",
+        "CustomVoiceLimitError",
+        "parse_custom_voice",
+        "clean_custom_voice_name",
+        "CustomVoices",
+        "startSampleRecording",
+        "sampleRecordingSupported",
+        "connector.customVoices",
+        "connector.createCustomVoice",
+        "connector.deleteCustomVoice"
+      ],
+      "settings": [
+        "VED_VOICE_CLONING (true), VED_VOICE_CUSTOM_VOICES_PATH (/data/custom-voices, the voice-custom volume)",
+        "VED_VOICE_OPENVOICE_SOURCE_PATH, VED_VOICE_OPENVOICE_MODEL_PATH (container paths under /opt/models)"
+      ],
+      "endpoints": [
+        "ved-voice: PUT /custom-voices/{voice_id} (multipart audio, form gender; 10 s to 60 s, 10 MB), DELETE /custom-voices/{voice_id}",
+        "backend: GET /voice/custom-voices, POST /voice/custom-voices (multipart audio, name, gender, consent), DELETE /voice/custom-voices/{voice_id}; /voice/voices and /voice/status list only the caller's custom voices, as custom:<uuid>"
+      ],
+      "rules": [
+        "The backend database is the ledger: the custom_voices table is per user, unique on (user_id, name), and the backend checks ownership before any call to ved-voice. Another person's voice is a 404 in speak and delete.",
+        "ved-voice has no users. It stores one folder per voice id (sample.wav, embedding.npy, meta.json) under the voice-custom volume; the sample and embedding never leave the server and delete removes the folder.",
+        "Consent is required: the create call is refused without consent true, and the form sends it only when the box is ticked ('This is my voice, or this person has agreed to it').",
+        "Zero-shot, not training: the base voice follows the sentence's script and the voice's gender (CLONE_BASE_VOICES), then the converter swaps the tone colour. Pitch and accent come from the base voice, so a custom voice is a close timbre match, not a perfect copy. Each sentence costs an extra conversion step, so custom voices start later than standard ones, and the settings page says so.",
+        "Torch is the optional cloning extra, installed from the PyTorch CPU index on Linux. CI does not install it, tests use FakeConverter, and a server without it answers cloning false and 503 for custom voices.",
+        "Uploads reuse the limits: 10 MB, 60 s, container sniffed from magic bytes, plus a 10 s minimum for a sample.",
+        "At most 20 custom voices per person; names are 1 to 40 characters."
+      ],
+      "tests": [
+        "apps/voice/tests/test_custom_voices.py",
+        "apps/backend/tests/test_custom_voices.py",
+        "apps/backend/tests/test_voice.py"
       ]
     }
   }

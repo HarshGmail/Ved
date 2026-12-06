@@ -5,12 +5,14 @@ from kokoro_onnx import Kokoro
 from numpy.typing import NDArray
 
 from ved_voice.schemas import Voice
+from ved_voice.voices import voice_label
 
 SAMPLE_RATE = 24000
 VOICE_NAME_SEPARATOR = "_"
 LANGUAGE_BY_PREFIX = {"a": "en", "b": "en", "h": "hi"}
 PHONEME_LANGUAGE_BY_PREFIX = {"a": "en-us", "b": "en-gb", "h": "hi"}
 GENDER_BY_CODE = {"f": "female", "m": "male"}
+ACCENT_BY_PREFIX = {"a": "American English", "b": "British English"}
 
 
 def describe_voice(voice_id: str) -> Voice | None:
@@ -19,7 +21,16 @@ def describe_voice(voice_id: str) -> Voice | None:
     gender = GENDER_BY_CODE.get(code[1:])
     if not separator or language is None or gender is None or not name:
         return None
-    return Voice(id=voice_id, name=name.capitalize(), language=language, gender=gender)
+    display_name = name.capitalize()
+    return Voice(
+        id=voice_id,
+        name=display_name,
+        language=language,
+        gender=gender,
+        label=voice_label(
+            display_name, language, gender, ACCENT_BY_PREFIX.get(code[:1])
+        ),
+    )
 
 
 class KokoroSynthesizer:

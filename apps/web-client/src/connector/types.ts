@@ -205,17 +205,40 @@ export interface ClaudeUsage {
   can_edit: boolean;
 }
 
-export interface VoiceStatus {
-  stt: boolean;
-  tts_languages: string[];
-  default_voice: string | null;
-}
-
 export interface VoiceInfo {
   id: string;
   name: string;
   language: string;
   gender: string;
+  label: string;
+  custom: boolean;
+}
+
+export interface VoiceStatus {
+  stt: boolean;
+  tts_languages: string[];
+  default_voice: string | null;
+  default_voices: Record<string, string>;
+  voices: VoiceInfo[];
+  cloning: boolean;
+}
+
+export type CustomVoiceGender = "male" | "female";
+
+export interface CustomVoice {
+  id: string;
+  name: string;
+  gender: CustomVoiceGender;
+  duration_seconds: number;
+  created_at: string;
+}
+
+export interface NewCustomVoice {
+  audio: Blob;
+  filename: string;
+  name: string;
+  gender: CustomVoiceGender;
+  consent: boolean;
 }
 
 export interface Transcription {

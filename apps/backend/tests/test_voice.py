@@ -22,10 +22,20 @@ from ved_backend.voice import (
 
 USER = User(id=uuid.uuid4(), email="first@example.com", name=None)
 WAV = b"RIFF" + b"\x00" * 4 + b"WAVE" + b"\x01\x02\x03"
+GEORGE = {
+    "id": "bm_george",
+    "name": "George",
+    "language": "en",
+    "gender": "male",
+    "label": "George (British English, male)",
+}
 STATUS_BODY = {
     "stt": True,
     "tts_languages": ["en", "hi"],
     "default_voice": "bm_george",
+    "default_voices": {"en": "bm_george", "hi": "hf_alpha"},
+    "voices": [GEORGE],
+    "cloning": False,
 }
 TRANSCRIPT_BODY = {"text": "namaste", "language": "hi", "duration_seconds": 2.0}
 
@@ -55,13 +65,20 @@ def signed_in():
     app.dependency_overrides.pop(current_user, None)
 
 
+class NoCustomVoices:
+    async def list(self, user_id):
+        return []
+
+
 @pytest.fixture
 def voice_service(signed_in):
     def install(handler) -> None:
         app.state.voice = service_answering(handler)
+        app.state.custom_voices = NoCustomVoices()
 
     yield install
     app.state.voice = None
+    app.state.custom_voices = None
 
 
 async def test_status_reads_the_service() -> None:
@@ -69,9 +86,8 @@ async def test_status_reads_the_service() -> None:
 
     status = await client.status()
 
-    assert status == VoiceStatus(
-        stt=True, tts_languages=["en", "hi"], default_voice="bm_george"
-    )
+    assert status == VoiceStatus(**STATUS_BODY)
+    assert status.voices[0].custom is False
 
 
 async def test_status_falls_back_when_the_service_is_unreachable() -> None:
@@ -85,13 +101,9 @@ async def test_status_falls_back_when_the_service_errors() -> None:
 
 
 async def test_voices_are_parsed_from_the_service() -> None:
-    body = [{"id": "bm_george", "name": "George", "language": "en", "gender": "male"}]
+    voices = await service_answering(lambda request: json_response([GEORGE])).voices()
 
-    voices = await service_answering(lambda request: json_response(body)).voices()
-
-    assert voices == [
-        VoiceInfo(id="bm_george", name="George", language="en", gender="male")
-    ]
+    assert voices == [VoiceInfo(**GEORGE)]
 
 
 async def test_speak_forwards_the_body_and_streams_the_wav() -> None:
@@ -186,17 +198,19 @@ def test_voice_status_route_answers_200_when_the_service_is_down(voice_service) 
         "stt": False,
         "tts_languages": [],
         "default_voice": None,
+        "default_voices": {},
+        "voices": [],
+        "cloning": False,
     }
 
 
 def test_voices_route_lists_the_service_voices(voice_service) -> None:
-    body = [{"id": "hf_alpha", "name": "Alpha", "language": "hi", "gender": "female"}]
-    voice_service(lambda request: json_response(body))
+    voice_service(lambda request: json_response([GEORGE]))
 
     response = TestClient(app).get("/voice/voices")
 
     assert response.status_code == 200
-    assert response.json() == body
+    assert response.json() == [{**GEORGE, "custom": False}]
 
 
 def test_speak_route_streams_the_wav_back(voice_service) -> None:

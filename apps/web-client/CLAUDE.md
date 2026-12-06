@@ -44,6 +44,14 @@ Next.js 16 App Router + TypeScript PWA. Look topics up in
   overlay's speaker button and Settings → Voice both write it; talk mode and
   auto-read check it per sentence, so unmuting speaks from the next sentence.
   The speaker button on a reply is explicit and ignores it.
+- **Server voices are chosen per language** (`serverVoiceName` for English,
+  `serverTeluguVoice`, `serverHindiVoice`). `speechOptionsFor` turns them into
+  `SpeechOptions.voices`; the player picks one by the sentence's script, and a saved
+  id that `/voice/status` no longer lists falls back to the server default. Settings →
+  Voice has a picker and Test button per language the server speaks, plus a Custom
+  voices section (`settings/custom-voices.tsx`, shown when `status.cloning`):
+  record in the browser (`sample-recording.ts`) or upload, name, consent box, create,
+  test, delete. `refreshVoiceStatus` reloads the voice list after a change.
 - **Assistant replies render as markdown** through `markdown-reply.tsx`. Raw
   HTML is never rendered; links open with `rel="noopener noreferrer"`.
 - **Every icon is generated from `assets/ved-mark.png`** by

@@ -121,10 +121,12 @@ services:
     restart: unless-stopped
     expose:
       - "8300"
+    volumes:
+      - voice-custom:/data/custom-voices
     deploy:
       resources:
         limits:
-          memory: 1536m
+          memory: 2304m
 
   web:
     build:
@@ -180,3 +182,4 @@ volumes:
   search-cache:
   documents:
   ollama-models:
+  voice-custom:

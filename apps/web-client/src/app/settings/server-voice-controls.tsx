@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { connector, type VoiceInfo, type VoiceStatus } from "@/connector";
-import { getVoicePlayer } from "../voice-player";
+import type { VoiceInfo, VoiceStatus } from "@/connector";
+import { getVoicePlayer, type ServerVoiceLanguage } from "../voice-player";
 import { speechOptionsFor } from "../voice-status";
 import {
   readVoiceSettings,
@@ -10,43 +9,94 @@ import {
   updateVoiceSettings,
   type VoiceSettings,
 } from "../voice-settings";
+import { CustomVoices } from "./custom-voices";
 import { Field, formatRate, RangeField } from "./settings-fields";
 import styles from "./settings.module.css";
 
-const UNAVAILABLE_COPY = "Ved's server voice is off, so replies use this device's voice.";
-const VOICES_FAILED_COPY = "Couldn't load Ved's voices.";
-const SERVER_TEST_PHRASE = "Hello, I'm Ved. How can I help?";
-const SERVER_VOICE_LABEL = "Ved's voice";
-const SERVER_SPEED_LABEL = "Speed";
-const SERVER_AUTOMATIC_LABEL = "Automatic";
+type SavedVoiceKey = "serverVoiceName" | "serverTeluguVoice" | "serverHindiVoice";
 
-function voiceOptionLabel(voice: VoiceInfo): string {
-  return `${voice.name} (${voice.language})`;
+interface LanguagePicker {
+  language: ServerVoiceLanguage;
+  name: string;
+  savedKey: SavedVoiceKey;
+  testPhrase: string;
 }
 
-function useServerVoices(enabled: boolean): { voices: VoiceInfo[]; failed: boolean } {
-  const [state, setState] = useState<{ voices: VoiceInfo[]; failed: boolean }>({
-    voices: [],
-    failed: false,
-  });
+const UNAVAILABLE_COPY = "Ved's server voice is off, so replies use this device's voice.";
+const SERVER_SPEED_LABEL = "Speed";
+const AUTOMATIC_LABEL = "Automatic";
+const LANGUAGE_PICKERS: readonly LanguagePicker[] = [
+  {
+    language: "en",
+    name: "English",
+    savedKey: "serverVoiceName",
+    testPhrase: "Hello, I'm Ved. How can I help?",
+  },
+  {
+    language: "te",
+    name: "Telugu",
+    savedKey: "serverTeluguVoice",
+    testPhrase: "నమస్కారం, నేను వేద్. నేను మీకు ఎలా సహాయం చేయగలను?",
+  },
+  {
+    language: "hi",
+    name: "Hindi",
+    savedKey: "serverHindiVoice",
+    testPhrase: "नमस्ते, मैं वेद हूँ। मैं आपकी कैसे मदद कर सकता हूँ?",
+  },
+];
 
-  useEffect(() => {
-    if (!enabled) return;
-    let current = true;
-    connector
-      .voices()
-      .then((voices) => {
-        if (current) setState({ voices, failed: false });
-      })
-      .catch(() => {
-        if (current) setState({ voices: [], failed: true });
-      });
-    return () => {
-      current = false;
-    };
-  }, [enabled]);
+function voicesFor(language: ServerVoiceLanguage, voices: readonly VoiceInfo[]): VoiceInfo[] {
+  return voices.filter((voice) => voice.custom || voice.language === language);
+}
 
-  return state;
+function automaticLabel(language: ServerVoiceLanguage, status: VoiceStatus): string {
+  const defaultId = status.default_voices[language];
+  const defaultVoice = status.voices.find((voice) => voice.id === defaultId);
+  return defaultVoice ? `${AUTOMATIC_LABEL} (${defaultVoice.label})` : AUTOMATIC_LABEL;
+}
+
+function LanguageVoice({
+  picker,
+  status,
+  settings,
+}: {
+  picker: LanguagePicker;
+  status: VoiceStatus;
+  settings: VoiceSettings;
+}) {
+  const saved = settings[picker.savedKey];
+  const choices = voicesFor(picker.language, status.voices);
+  const selected = choices.some((voice) => voice.id === saved) ? saved : null;
+
+  function testVoice() {
+    const player = getVoicePlayer();
+    player.unlock();
+    player.stop();
+    player.enqueue(picker.testPhrase, speechOptionsFor(readVoiceSettings(), status));
+  }
+
+  return (
+    <div className={styles.group}>
+      <Field label={`${picker.name} voice`}>
+        <select
+          className={styles.select}
+          value={selected ?? ""}
+          onChange={(event) => updateVoiceSettings({ [picker.savedKey]: event.target.value || null })}
+        >
+          <option value="">{automaticLabel(picker.language, status)}</option>
+          {choices.map((voice) => (
+            <option key={voice.id} value={voice.id}>
+              {voice.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <button className={styles.secondary} type="button" onClick={testVoice}>
+        Test {picker.name} voice
+      </button>
+    </div>
+  );
 }
 
 export function ServerVoiceControls({
@@ -56,37 +106,15 @@ export function ServerVoiceControls({
   status: VoiceStatus;
   settings: VoiceSettings;
 }) {
-  const serverOn = status.tts_languages.length > 0;
-  const { voices, failed } = useServerVoices(serverOn);
+  if (status.tts_languages.length === 0) return <p className={styles.hint}>{UNAVAILABLE_COPY}</p>;
 
-  if (!serverOn) return <p className={styles.hint}>{UNAVAILABLE_COPY}</p>;
-
-  function testServerVoice() {
-    const player = getVoicePlayer();
-    player.unlock();
-    player.stop();
-    player.enqueue(SERVER_TEST_PHRASE, speechOptionsFor(readVoiceSettings(), status));
-  }
+  const pickers = LANGUAGE_PICKERS.filter((picker) => status.tts_languages.includes(picker.language));
 
   return (
     <>
-      <div className={styles.group}>
-        <Field label={SERVER_VOICE_LABEL}>
-          <select
-            className={styles.select}
-            value={settings.serverVoiceName ?? status.default_voice ?? ""}
-            onChange={(event) => updateVoiceSettings({ serverVoiceName: event.target.value || null })}
-          >
-            <option value="">{SERVER_AUTOMATIC_LABEL}</option>
-            {voices.map((voice) => (
-              <option key={voice.id} value={voice.id}>
-                {voiceOptionLabel(voice)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {failed && <p className={styles.hint}>{VOICES_FAILED_COPY}</p>}
-      </div>
+      {pickers.map((picker) => (
+        <LanguageVoice key={picker.language} picker={picker} status={status} settings={settings} />
+      ))}
 
       <RangeField
         label={SERVER_SPEED_LABEL}
@@ -96,9 +124,7 @@ export function ServerVoiceControls({
         onChange={(serverSpeed) => updateVoiceSettings({ serverSpeed })}
       />
 
-      <button className={styles.primary} type="button" onClick={testServerVoice}>
-        Test voice
-      </button>
+      {status.cloning && <CustomVoices status={status} />}
     </>
   );
 }

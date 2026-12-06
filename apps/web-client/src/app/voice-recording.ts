@@ -39,17 +39,17 @@ export function recordingSupported(): boolean {
   );
 }
 
-function preferredMimeType(): string | undefined {
+export function preferredMimeType(): string | undefined {
   return PREFERRED_MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
 }
 
-function microphoneError(error: unknown): MicrophoneUnavailableError {
+export function microphoneError(error: unknown): MicrophoneUnavailableError {
   const denied =
     error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError");
   return new MicrophoneUnavailableError(denied ? DENIED_COPY : MISSING_COPY);
 }
 
-function releaseStream(stream: MediaStream): void {
+export function releaseStream(stream: MediaStream): void {
   stream.getTracks().forEach((track) => track.stop());
 }
 

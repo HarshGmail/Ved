@@ -44,6 +44,8 @@ FAMILY_NOTE_MAX_LENGTH = 1000
 FAMILY_PERSON_ID_MAX_LENGTH = 100
 DEFAULT_BRIEFING_TIME = time(7, 30)
 PRIVATE_NOTE_MAX_LENGTH = 1000
+CUSTOM_VOICE_NAME_MAX_LENGTH = 40
+CUSTOM_VOICE_GENDERS = ("male", "female")
 PENDING_ACTION_TOOL_MAX_LENGTH = 200
 PENDING_ACTION_SUMMARY_MAX_LENGTH = 500
 
@@ -270,6 +272,34 @@ class PrivateNote(Base):
     )
     user_id: Mapped[uuid.UUID] = owner_column("private_notes")
     text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
+class CustomVoice(Base):
+    __tablename__ = "custom_voices"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_custom_voices_user_id_name"),
+        CheckConstraint(
+            f"char_length(name) BETWEEN 1 AND {CUSTOM_VOICE_NAME_MAX_LENGTH}",
+            name="ck_custom_voices_name_length",
+        ),
+        CheckConstraint(
+            "gender IN ('male', 'female')", name="ck_custom_voices_gender"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = owner_column("custom_voices")
+    name: Mapped[str] = mapped_column(String(CUSTOM_VOICE_NAME_MAX_LENGTH))
+    gender: Mapped[str] = mapped_column(String(6))
+    duration_seconds: Mapped[float] = mapped_column(Numeric(6, 2))
+    consented_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )
