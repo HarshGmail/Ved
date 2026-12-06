@@ -49,7 +49,12 @@ are gathered, written warmly in their language by one model call, pushed and
 saved as a conversation. Family members are also told on each other's birthdays
 at 09:00 (`briefing` topic).
 
-Not yet: the permission layer, voice in the web client. Phone access (`./ved
+Sensitive tools (delete, forget, send, pay and the like) never run on the model's
+say-so: Ved records a pending action, the chat shows an Approve / Deny card, and
+the stored call runs once, only after the person approves. See the `permissions`
+topic in `docs/index.json`.
+
+Not yet: voice in the web client. Phone access (`./ved
 phone`) is wired but unverified until Tailscale is installed. A home server
 (Ubuntu, DDR3, 16 GB max) is being set up from `docs/server.md`; `./ved` runs on
 Linux, but unattended running, auto-deploy and backups aren't built yet.
