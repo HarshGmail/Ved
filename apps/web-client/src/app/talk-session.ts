@@ -54,6 +54,7 @@ const BUSY_POLL_MS = 150;
 const SILENT_LISTEN_COPY = "Tap to talk";
 const TRANSCRIPTION_FAILED_COPY = "Ved couldn't make out that. Try again.";
 const REPLY_FAILED_COPY = "Ved couldn't answer that. Try again.";
+const CONFIRM_ON_SCREEN_COPY = "Confirm on screen, then tap End";
 const RESOLVED: Promise<void> = Promise.resolve();
 
 function delay(ms: number): Promise<void> {
@@ -163,6 +164,9 @@ export function createTalkSession(deps: TalkDependencies): TalkSession {
         if (turn !== current) return;
         if (reply === null) deps.emit({ notice: REPLY_FAILED_COPY });
         await stream.finish();
+        if (reply && reply.pending_actions.length > 0) {
+          deps.emit({ notice: CONFIRM_ON_SCREEN_COPY });
+        }
       } finally {
         endTurn(current);
       }

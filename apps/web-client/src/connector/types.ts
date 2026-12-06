@@ -17,11 +17,35 @@ export interface ToolInvocation {
   failed: boolean;
 }
 
+export type PendingActionStatus = "pending" | "approved" | "denied" | "expired";
+
+export interface PendingAction {
+  id: string;
+  tool_name: string;
+  summary: string;
+  status: PendingActionStatus;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface PendingActionList {
+  actions: PendingAction[];
+}
+
+export type ActionDecision = "approve" | "deny";
+
+export interface ActionDecided {
+  action_id: string;
+  status: PendingActionStatus;
+  failed: boolean;
+}
+
 export interface AgentReply {
   text: string;
   model: string;
   conversation_id: string;
   tool_calls: ToolInvocation[];
+  pending_actions: PendingAction[];
 }
 
 export interface ToolStarted {
@@ -44,6 +68,7 @@ export interface ReplyStreamHandlers {
   onAcknowledgement?: (acknowledgement: Acknowledgement) => void;
   onTool?: (tool: ToolStarted) => void;
   onToolResult?: (tool: ToolFinished) => void;
+  onDecision?: (decision: ActionDecided) => void;
 }
 
 export interface PushStatus {

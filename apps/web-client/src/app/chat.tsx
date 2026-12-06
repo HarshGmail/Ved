@@ -10,11 +10,22 @@ import {
   useState,
 } from "react";
 import {
+  type ActionDecision,
   type AgentReply,
   connector,
+  HttpError,
+  type PendingAction,
+  type ReplyStreamHandlers,
   StreamUnavailableError,
 } from "@/connector";
 import styles from "./chat.module.css";
+import {
+  type ActionCard,
+  ConfirmationCard,
+  COULD_NOT_REACH_COPY,
+  NO_LONGER_AVAILABLE_COPY,
+  waitingCard,
+} from "./confirmation-card";
 import { DocumentPicker } from "./documents";
 import { ArrowUpIcon, MicIcon, TalkIcon } from "./icons";
 import { MarkdownReply } from "./markdown-reply";
@@ -35,6 +46,7 @@ import { Welcome } from "./welcome";
 type Turn =
   | { role: "user"; text: string }
   | { role: "ved"; reply: AgentReply; readId?: string }
+  | { role: "action"; card: ActionCard }
   | { role: "error"; text: string };
 
 type QueuedPrompt = { id: number; text: string };
@@ -64,6 +76,7 @@ const BACKGROUND_PLACEHOLDER = "Ved is still answering…";
 const ANSWER_POLL_MS = 3000;
 const AVATAR_SIZE = 28;
 const DICTATION_BLOCKED_COPY = "Allow microphone access for Ved in your browser settings";
+const CLOSED_STATUSES = new Set([404, 409, 410]);
 const NOTHING_STREAMED: StreamingReply = {
   text: "",
   activeTool: null,
@@ -141,6 +154,69 @@ function toolLabel(reply: AgentReply): string | null {
     .join(", ");
 }
 
+function progressHandlers({
+  onProgress,
+  onToken,
+  onSegmentBreak,
+}: Pick<ReplyRequest, "onProgress" | "onToken" | "onSegmentBreak">): ReplyStreamHandlers {
+  return {
+    onToken: (text) => {
+      onToken?.(text);
+      onProgress((current) => ({
+        ...current,
+        text: current.text + text,
+        thinking: false,
+        acknowledgement: null,
+      }));
+    },
+    onThinking: () => onProgress((current) => ({ ...current, thinking: true })),
+    onAcknowledgement: ({ text }) =>
+      onProgress((current) => ({
+        ...current,
+        acknowledgement: text,
+        thinking: false,
+      })),
+    onTool: (tool) => {
+      onSegmentBreak?.();
+      onProgress((current) => ({
+        ...current,
+        text: "",
+        activeTool: tool.name,
+        thinking: false,
+      }));
+    },
+    onToolResult: () => onProgress((current) => ({ ...current, activeTool: null })),
+  };
+}
+
+function cardTurns(actions: PendingAction[]): Turn[] {
+  return actions
+    .filter((action) => action.status === "pending")
+    .map((action) => ({ role: "action", card: waitingCard(action) }));
+}
+
+function changeCard(
+  turns: Turn[],
+  actionId: string,
+  change: (card: ActionCard) => ActionCard,
+): Turn[] {
+  return turns.map((turn) =>
+    turn.role === "action" && turn.card.action.id === actionId
+      ? { role: "action", card: change(turn.card) }
+      : turn,
+  );
+}
+
+function decisionFailure(error: unknown): Pick<ActionCard, "phase" | "note"> {
+  if (error instanceof HttpError && CLOSED_STATUSES.has(error.status)) {
+    return { phase: "closed", note: error.message };
+  }
+  if (error instanceof StreamUnavailableError) {
+    return { phase: "closed", note: NO_LONGER_AVAILABLE_COPY };
+  }
+  return { phase: "waiting", note: COULD_NOT_REACH_COPY };
+}
+
 async function requestReply({
   prompt,
   conversationId,
@@ -153,36 +229,7 @@ async function requestReply({
     return await connector.streamMessage(
       prompt,
       conversationId,
-      {
-        onToken: (text) => {
-          onToken?.(text);
-          onProgress((current) => ({
-            ...current,
-            text: current.text + text,
-            thinking: false,
-            acknowledgement: null,
-          }));
-        },
-        onThinking: () =>
-          onProgress((current) => ({ ...current, thinking: true })),
-        onAcknowledgement: ({ text }) =>
-          onProgress((current) => ({
-            ...current,
-            acknowledgement: text,
-            thinking: false,
-          })),
-        onTool: (tool) => {
-          onSegmentBreak?.();
-          onProgress((current) => ({
-            ...current,
-            text: "",
-            activeTool: tool.name,
-            thinking: false,
-          }));
-        },
-        onToolResult: () =>
-          onProgress((current) => ({ ...current, activeTool: null })),
-      },
+      progressHandlers({ onProgress, onToken, onSegmentBreak }),
       { voice },
     );
   } catch (error: unknown) {
@@ -235,6 +282,22 @@ export function Chat({
 
   const isBusy = useCallback(() => busyRef.current, []);
 
+  const restorePending = useCallback(async (watchedId: string, isCancelled: () => boolean) => {
+    try {
+      const { actions } = await connector.pendingActions(watchedId);
+      if (isCancelled()) return;
+      setTurns((current) => {
+        const shown = new Set(
+          current.flatMap((turn) => (turn.role === "action" ? [turn.card.action.id] : [])),
+        );
+        const fresh = cardTurns(actions.filter((action) => !shown.has(action.id)));
+        return fresh.length === 0 ? current : [...current, ...fresh];
+      });
+    } catch {
+      return;
+    }
+  }, []);
+
   useEffect(() => {
     if (!initialConversationId) return;
     const watchedId = initialConversationId;
@@ -252,11 +315,15 @@ export function Chat({
           timer = setTimeout(checkAnswering, ANSWER_POLL_MS);
           return;
         }
-        if (!followed) return;
+        if (!followed) {
+          await restorePending(watchedId, () => cancelled);
+          return;
+        }
         const transcript = await connector.readConversation(watchedId);
         if (cancelled) return;
         setTurns(transcriptToTurns(transcript));
         setAwaitingBackground(false);
+        await restorePending(watchedId, () => cancelled);
       } catch {
         if (!cancelled) setAwaitingBackground(false);
       }
@@ -267,7 +334,7 @@ export function Chat({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [initialConversationId]);
+  }, [initialConversationId, restorePending]);
 
   function onDragOver(event: DragEvent) {
     if (!onDocuments || !carriesFiles(event)) return;
@@ -289,6 +356,22 @@ export function Chat({
     if (files.length > 0) onDocuments(files);
   }
 
+  const acceptReply = useCallback(
+    (reply: AgentReply, voice: boolean) => {
+      const readId = `reply-${nextReadId.current}`;
+      nextReadId.current += 1;
+      setConversationId(reply.conversation_id);
+      setTurns((current) => [
+        ...current,
+        { role: "ved", reply, readId },
+        ...cardTurns(reply.pending_actions),
+      ]);
+      if (!voice && readVoiceSettings().autoRead) speakAloud(readId, reply.text);
+      onReply?.(reply.conversation_id);
+    },
+    [onReply, speakAloud],
+  );
+
   const sendPrompt = useCallback(
     async (text: string, options: PromptOptions = {}): Promise<AgentReply | null> => {
       const voice = options.voice === true;
@@ -305,12 +388,7 @@ export function Chat({
           onToken: options.onToken,
           onSegmentBreak: options.onSegmentBreak,
         });
-        const readId = `reply-${nextReadId.current}`;
-        nextReadId.current += 1;
-        setConversationId(reply.conversation_id);
-        setTurns((current) => [...current, { role: "ved", reply, readId }]);
-        if (!voice && readVoiceSettings().autoRead) speakAloud(readId, reply.text);
-        onReply?.(reply.conversation_id);
+        acceptReply(reply, voice);
         return reply;
       } catch (error: unknown) {
         setTurns((current) => [
@@ -327,7 +405,53 @@ export function Chat({
         inputRef.current?.focus();
       }
     },
-    [conversationId, onReply, speakAloud],
+    [acceptReply, conversationId],
+  );
+
+  const decide = useCallback(
+    async (actionId: string, decision: ActionDecision) => {
+      let decided = false;
+      setTurns((current) =>
+        changeCard(current, actionId, (card) => ({ ...card, phase: "deciding", note: null })),
+      );
+      setPending(true);
+      setStreaming(NOTHING_STREAMED);
+
+      try {
+        const reply = await connector.decidePendingAction(actionId, decision, {
+          ...progressHandlers({
+            onProgress: (update) =>
+              setStreaming((current) => update(current ?? NOTHING_STREAMED)),
+          }),
+          onDecision: ({ status, failed }) => {
+            decided = true;
+            setTurns((current) =>
+              changeCard(current, actionId, (card) => ({
+                ...card,
+                phase:
+                  status === "approved" ? (failed ? "approved-failed" : "approved") : "denied",
+              })),
+            );
+          },
+        });
+        acceptReply(reply, false);
+      } catch (error: unknown) {
+        if (decided) {
+          setTurns((current) => [
+            ...current,
+            { role: "error", text: error instanceof Error ? error.message : "Request failed" },
+          ]);
+        } else {
+          setTurns((current) =>
+            changeCard(current, actionId, (card) => ({ ...card, ...decisionFailure(error) })),
+          );
+        }
+      } finally {
+        setStreaming(null);
+        setPending(false);
+      }
+    },
+    [acceptReply],
   );
 
   const askByVoice = useCallback(
@@ -424,6 +548,9 @@ export function Chat({
             const readId = readIdFor(turn, index);
             return (
               <li key={index} className={styles.turn} data-role={turn.role}>
+                {turn.role === "action" && (
+                  <ConfirmationCard card={turn.card} disabled={busy} onDecide={decide} />
+                )}
                 {turn.role === "user" && <p className={styles.bubble}>{turn.text}</p>}
                 {turn.role === "error" && (
                   <p className={styles.bubble}>{turn.text}</p>

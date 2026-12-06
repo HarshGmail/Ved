@@ -13,6 +13,7 @@ import { agentMessageBody, createReplyStream } from "./reply-stream";
 import { createEventStreamClient } from "./sse";
 import { createStreamClient } from "./stream";
 import type {
+  ActionDecision,
   AgentReply,
   BriefingSendResult,
   BriefingSettings,
@@ -33,6 +34,7 @@ import type {
   FamilyOverview,
   HealthStatus,
   Me,
+  PendingActionList,
   PrivateNoteList,
   PushStatus,
   PushTestResult,
@@ -82,7 +84,8 @@ export function createConnector(overrides: Partial<ConnectorConfig> = {}) {
   const request = createHttpClient(config);
   const openStream = createStreamClient(config);
   const postEventStream = createEventStreamClient(config);
-  const streamReply = createReplyStream(postEventStream);
+  const { streamMessage: streamReply, streamDecision } =
+    createReplyStream(postEventStream);
 
   return {
     config,
@@ -118,6 +121,27 @@ export function createConnector(overrides: Partial<ConnectorConfig> = {}) {
         handlers,
         idleTimeoutMs: STREAM_IDLE_TIMEOUT_MS,
         signal: options.signal,
+      }),
+    decidePendingAction: (
+      actionId: string,
+      decision: ActionDecision,
+      handlers: ReplyStreamHandlers,
+      options: Pick<RequestOptions, "signal"> = {},
+    ) =>
+      streamDecision({
+        actionId,
+        decision,
+        handlers,
+        idleTimeoutMs: STREAM_IDLE_TIMEOUT_MS,
+        signal: options.signal,
+      }),
+    pendingActions: (
+      conversationId: string,
+      options: Pick<RequestOptions, "signal"> = {},
+    ) =>
+      request<PendingActionList>({
+        path: `/conversations/${conversationId}/pending-actions`,
+        ...options,
       }),
     voiceStatus: (options: Pick<RequestOptions, "signal"> = {}) =>
       request<VoiceStatus>({ path: "/voice/status", ...options }),
@@ -336,6 +360,8 @@ export type { EventStreamClient, SseEvent } from "./sse";
 export type { StreamClient, StreamHandle, StreamHandlers } from "./stream";
 export type {
   Acknowledgement,
+  ActionDecided,
+  ActionDecision,
   AgentReply,
   BriefingSendResult,
   BriefingSettings,
@@ -361,6 +387,9 @@ export type {
   FamilyPerson,
   HealthStatus,
   Me,
+  PendingAction,
+  PendingActionList,
+  PendingActionStatus,
   PrivateNote,
   PrivateNoteList,
   PushStatus,

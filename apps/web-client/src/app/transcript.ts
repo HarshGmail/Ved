@@ -13,6 +13,7 @@ function toTurn(message: TranscriptMessage, conversationId: string): TranscriptT
       model: message.model ?? "",
       conversation_id: conversationId,
       tool_calls: message.tool_calls,
+      pending_actions: [],
     },
   };
 }
