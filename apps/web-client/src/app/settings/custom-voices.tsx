@@ -11,8 +11,9 @@ import {
 } from "../sample-recording";
 import { getVoicePlayer } from "../voice-player";
 import { refreshVoiceStatus, speechOptionsFor } from "../voice-status";
-import { readVoiceSettings } from "../voice-settings";
+import { type ListenLanguage, readVoiceSettings } from "../voice-settings";
 import { Field } from "./settings-fields";
+import { type ScriptLanguage, VOICE_SCRIPTS } from "./voice-scripts";
 import styles from "./settings.module.css";
 
 interface Sample {
@@ -36,6 +37,26 @@ const SHORT_SAMPLE_COPY = `Record at least ${MIN_SAMPLE_SECONDS} seconds.`;
 const GENDER_LABELS: Record<CustomVoiceGender, string> = { male: "Male", female: "Female" };
 const NAME_MAX_LENGTH = 40;
 
+type SampleMode = "free" | "script";
+
+interface Choice<T extends string> {
+  value: T;
+  label: string;
+}
+
+const SAMPLE_MODE_LEGEND = "How to record";
+const SAMPLE_MODE_CHOICES: readonly Choice<SampleMode>[] = [
+  { value: "free", label: "Speak freely" },
+  { value: "script", label: "Read a script" },
+];
+const SCRIPT_LANGUAGE_LEGEND = "Script language";
+const SCRIPT_LANGUAGE_CHOICES: readonly Choice<ScriptLanguage>[] = [
+  { value: "en", label: "English" },
+  { value: "te", label: "తెలుగు" },
+  { value: "hi", label: "हिन्दी" },
+];
+const SHOW_ANOTHER_LABEL = "Show another";
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong";
 }
@@ -47,6 +68,12 @@ function formatSeconds(seconds: number): string {
 function recordingFilename(blob: Blob): string {
   const extension = blob.type.includes("mp4") ? "mp4" : "webm";
   return `${SAMPLE_NAME_FALLBACK}.${extension}`;
+}
+
+function scriptLanguageFor(listenLang: ListenLanguage): ScriptLanguage {
+  if (listenLang === "te-IN") return "te";
+  if (listenLang === "hi-IN") return "hi";
+  return "en";
 }
 
 function useCustomVoiceList() {
@@ -120,6 +147,49 @@ function VoiceRow({
   );
 }
 
+function SegmentedChoice<T extends string>({
+  legend,
+  name,
+  choices,
+  value,
+  disabled,
+  rowClassName,
+  onChange,
+}: {
+  legend: string;
+  name: string;
+  choices: readonly Choice<T>[];
+  value: T;
+  disabled: boolean;
+  rowClassName: string;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset className={styles.segments} disabled={disabled}>
+      <legend className={styles.visuallyHidden}>{legend}</legend>
+      <div className={rowClassName}>
+        {choices.map((choice) => (
+          <label
+            key={choice.value}
+            className={styles.segment}
+            data-checked={choice.value === value || undefined}
+          >
+            <input
+              className={styles.radio}
+              type="radio"
+              name={name}
+              value={choice.value}
+              checked={choice.value === value}
+              onChange={() => onChange(choice.value)}
+            />
+            {choice.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 function SamplePicker({
   sample,
   onSample,
@@ -129,6 +199,11 @@ function SamplePicker({
 }) {
   const [recordingSeconds, setRecordingSeconds] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<SampleMode>("free");
+  const [scriptLanguage, setScriptLanguage] = useState<ScriptLanguage>(() =>
+    scriptLanguageFor(readVoiceSettings().listenLang),
+  );
+  const [scriptIndex, setScriptIndex] = useState(0);
   const recording = useRef<SampleRecording | null>(null);
   const lastSeconds = useRef(0);
 
@@ -168,11 +243,55 @@ function SamplePicker({
     onSample({ blob: file, filename: file.name, seconds: null });
   }
 
+  function chooseScriptLanguage(next: ScriptLanguage) {
+    setScriptLanguage(next);
+    setScriptIndex(0);
+  }
+
+  function showAnotherScript() {
+    setScriptIndex((index) => (index + 1) % VOICE_SCRIPTS[scriptLanguage].length);
+  }
+
   const isRecording = recordingSeconds !== null;
   const tooShort = sample?.seconds != null && sample.seconds < MIN_SAMPLE_SECONDS;
 
   return (
     <div className={styles.group}>
+      <SegmentedChoice
+        legend={SAMPLE_MODE_LEGEND}
+        name="sample-mode"
+        choices={SAMPLE_MODE_CHOICES}
+        value={mode}
+        disabled={isRecording}
+        rowClassName={styles.segmentRowPair}
+        onChange={setMode}
+      />
+      {mode === "script" && (
+        <>
+          <SegmentedChoice
+            legend={SCRIPT_LANGUAGE_LEGEND}
+            name="script-language"
+            choices={SCRIPT_LANGUAGE_CHOICES}
+            value={scriptLanguage}
+            disabled={isRecording}
+            rowClassName={styles.segmentRow}
+            onChange={chooseScriptLanguage}
+          />
+          <div className={styles.card}>
+            <p className={styles.scriptText} lang={scriptLanguage}>
+              {VOICE_SCRIPTS[scriptLanguage][scriptIndex]}
+            </p>
+            <button
+              className={styles.secondary}
+              type="button"
+              onClick={showAnotherScript}
+              disabled={isRecording}
+            >
+              {SHOW_ANOTHER_LABEL}
+            </button>
+          </div>
+        </>
+      )}
       <div className={styles.buttonRow}>
         {sampleRecordingSupported() &&
           (isRecording ? (
