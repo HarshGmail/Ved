@@ -1,3 +1,4 @@
+import { switchToMicrophoneAudio } from "./audio-session";
 import {
   MicrophoneUnavailableError,
   microphoneError,
@@ -30,6 +31,7 @@ export async function startSampleRecording(
   if (!recordingSupported()) throw new MicrophoneUnavailableError(UNSUPPORTED_COPY);
   let stream: MediaStream;
   try {
+    switchToMicrophoneAudio();
     stream = await navigator.mediaDevices.getUserMedia(SAMPLE_CONSTRAINTS);
   } catch (error: unknown) {
     throw microphoneError(error);

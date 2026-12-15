@@ -1,3 +1,4 @@
+import { switchToMicrophoneAudio, switchToSpeakerAudio } from "./audio-session";
 import { createLevelReader } from "./audio-level";
 import { getVoicePlayer } from "./voice-player";
 
@@ -51,6 +52,7 @@ export function microphoneError(error: unknown): MicrophoneUnavailableError {
 
 export function releaseStream(stream: MediaStream): void {
   stream.getTracks().forEach((track) => track.stop());
+  switchToSpeakerAudio();
 }
 
 class UtteranceCapture {
@@ -94,6 +96,7 @@ class UtteranceCapture {
 
     let stream: MediaStream;
     try {
+      switchToMicrophoneAudio();
       stream = await navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS);
     } catch (error: unknown) {
       throw microphoneError(error);

@@ -320,7 +320,8 @@
         "apps/web-client/src/app/icons.tsx",
         "apps/backend/src/ved_backend/agent.py",
         "apps/web-client/src/app/sample-recording.ts",
-        "apps/web-client/src/app/settings/custom-voices.tsx"
+        "apps/web-client/src/app/settings/custom-voices.tsx",
+        "apps/web-client/src/app/audio-session.ts"
       ],
       "symbols": [
         "useReadAloud",
@@ -373,7 +374,8 @@
         "Settings → Voice shows the server voice picker, speed and Test voice only when the server voice is on; device controls sit under a subsection headed Device voice.",
         "Helpers in speech-text.ts, speech-voice.ts, speech-stream.ts (cutSentences) and audio-level.ts are pure. The web client has no test runner yet, so they are checked by running them directly.",
         "A global mute (muted in ved.voice, set from talk mode or Settings → Voice) silences talk mode and auto-read. The speaker button on a reply is an explicit request and still reads aloud.",
-        "Settings → Voice has one picker and Test button per language the server speaks (English, Telugu, Hindi), each defaulting to the server's default for that language, and a Custom voices section that appears when /voice/status says cloning. A saved voice id the server no longer lists falls back to the default. A custom voice is chosen in any language picker and speaks every script."
+        "Settings → Voice has one picker and Test button per language the server speaks (English, Telugu, Hindi), each defaulting to the server's default for that language, and a Custom voices section that appears when /voice/status says cloning. A saved voice id the server no longer lists falls back to the default. A custom voice is chosen in any language picker and speaks every script.",
+        "iPhone mutes Web Audio under the silent switch unless the page asks for playback. audio-session.ts sets navigator.audioSession.type to playback when the player unlocks or wakes and after a mic stream is released, and to play-and-record just before getUserMedia. Browsers without navigator.audioSession are untouched."
       ],
       "tests": []
     },
