@@ -1703,6 +1703,7 @@
         "apps/backend/migrations/versions/b7c3e19a5d24_add_custom_voices.py",
         "packages/ved-db/src/ved_db/models.py",
         "apps/web-client/src/app/settings/custom-voices.tsx",
+        "apps/web-client/src/app/settings/voice-scripts.ts",
         "apps/web-client/src/app/sample-recording.ts",
         "apps/web-client/src/app/voice-recording.ts",
         "apps/web-client/src/connector/index.ts",
@@ -1753,7 +1754,8 @@
         "Zero-shot, not training: the base voice follows the sentence's script and the voice's gender (CLONE_BASE_VOICES), then the converter swaps the tone colour. Pitch and accent come from the base voice, so a custom voice is a close timbre match, not a perfect copy. Each sentence costs an extra conversion step, so custom voices start later than standard ones, and the settings page says so.",
         "Torch is the optional cloning extra, installed from the PyTorch CPU index on Linux. CI does not install it, tests use FakeConverter, and a server without it answers cloning false and 503 for custom voices.",
         "Uploads reuse the limits: 10 MB, 60 s, container sniffed from magic bytes, plus a 10 s minimum for a sample.",
-        "At most 20 custom voices per person; names are 1 to 40 characters."
+        "At most 20 custom voices per person; names are 1 to 40 characters.",
+        "Settings → Voice → Custom voices can record from a reading script: \"Read a script\" (`settings/voice-scripts.ts`) shows a card of about 110 to 140 words, about 50 seconds read aloud, in English, Telugu or Hindi. The language defaults from `listenLang` (te-IN gives Telugu, hi-IN Hindi, otherwise English), and \"Show another\" cycles the two scripts per language. Mode and language are locked while recording so the card stays up. \"Speak freely\" stays the default, and upload, name, consent and limits are unchanged."
       ],
       "tests": [
         "apps/voice/tests/test_custom_voices.py",
