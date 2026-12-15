@@ -1,3 +1,4 @@
+import { switchToSpeakerAudio } from "./audio-session";
 import { connector } from "@/connector";
 import { createLevelAnalyser, createLevelReader } from "./audio-level";
 import { cancelDeviceSpeech, type DeviceUtterance, speakOnDevice } from "./device-speech";
@@ -115,6 +116,7 @@ export function createVoicePlayer(): VoicePlayer {
   }
 
   function unlock(): void {
+    switchToSpeakerAudio();
     const current = ensureOutput();
     if (!current) return;
     if (current.context.state !== "running") {
@@ -124,6 +126,7 @@ export function createVoicePlayer(): VoicePlayer {
   }
 
   async function wake(): Promise<boolean> {
+    switchToSpeakerAudio();
     const current = ensureOutput();
     return current ? resumeContext(current.context) : false;
   }
